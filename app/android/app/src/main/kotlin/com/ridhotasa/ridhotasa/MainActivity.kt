@@ -1,0 +1,322 @@
+package com.ridhotasa.ridhotasa
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+
+class MainActivity : FlutterActivity() {
+    private var audioRouteHelper: AudioRouteHelper? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        captureLaunchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureLaunchIntent(intent)
+    }
+
+    private fun captureLaunchIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.getStringExtra("action")
+        val uriString = intent.data?.toString()
+        if (action == null && uriString == null) return
+
+        val payload = mutableMapOf<String, Any>()
+        if (action != null) payload["action"] = action
+        if (uriString != null) payload["uri"] = uriString
+        intent.getStringExtra("call_id")?.let { payload["call_id"] = it }
+        intent.getStringExtra("partner_name")?.let { payload["partner_name"] = it }
+        intent.getStringExtra("mode")?.let { payload["mode"] = it }
+
+        if (action == "accept_call") {
+            CallForegroundService.dismissIncomingCallNotification(this)
+            NativeEventDispatcher.emit(
+                mapOf(
+                    "event" to "call_action_accept",
+                    "call_id" to (payload["call_id"] ?: ""),
+                    "mode" to (payload["mode"] ?: "voice")
+                )
+            )
+        } else if (action == "open_room") {
+            NativeEventDispatcher.emit(mapOf("event" to "call_action_open_room"))
+        }
+
+        NativeEventDispatcher.setPendingLaunch(payload)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        audioRouteHelper = AudioRouteHelper(applicationContext)
+
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            EVENT_CHANNEL
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                NativeEventDispatcher.attach(events)
+            }
+
+            override fun onCancel(arguments: Any?) {
+                NativeEventDispatcher.attach(null)
+            }
+        })
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            METHOD_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            handleMethodCall(call, result)
+        }
+    }
+
+    private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "startCallForegroundService", "updateCallForegroundService" -> {
+                val intent = Intent(this, CallForegroundService::class.java).apply {
+                    action = if (call.method == "startCallForegroundService") {
+                        CallForegroundService.ACTION_START
+                    } else {
+                        CallForegroundService.ACTION_UPDATE
+                    }
+                    putExtra(
+                        CallForegroundService.EXTRA_PARTNER_NAME,
+                        call.argument<String>("partner_name") ?: "Ruang Berdua"
+                    )
+                    putExtra(
+                        CallForegroundService.EXTRA_IS_MUTED,
+                        call.argument<Boolean>("is_muted") ?: false
+                    )
+                    putExtra(
+                        CallForegroundService.EXTRA_SLEEP_MODE,
+                        call.argument<Boolean>("sleep_mode") ?: false
+                    )
+                }
+                ContextCompat.startForegroundService(this, intent)
+                result.success(true)
+            }
+
+            "stopCallForegroundService" -> {
+                val intent = Intent(this, CallForegroundService::class.java).apply {
+                    action = CallForegroundService.ACTION_STOP
+                }
+                startService(intent)
+                result.success(true)
+            }
+
+            "showIncomingCallNotification" -> {
+                CallForegroundService.showIncomingCallNotification(
+                    this,
+                    call.argument<String>("call_id") ?: "",
+                    call.argument<String>("partner_name") ?: "Pasanganmu",
+                    call.argument<String>("mode") ?: "voice"
+                )
+                result.success(true)
+            }
+
+            "dismissIncomingCallNotification" -> {
+                CallForegroundService.dismissIncomingCallNotification(this)
+                result.success(true)
+            }
+
+            "setSleepWakeLock" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                val intent = Intent(this, CallForegroundService::class.java).apply {
+                    action = CallForegroundService.ACTION_SET_WAKELOCK
+                    putExtra(CallForegroundService.EXTRA_WAKELOCK_ENABLED, enabled)
+                }
+                startService(intent)
+                result.success(true)
+            }
+
+            "startScreenShareService" -> {
+                val intent = Intent(this, ScreenShareForegroundService::class.java).apply {
+                    action = ScreenShareForegroundService.ACTION_START
+                    putExtra(
+                        ScreenShareForegroundService.EXTRA_TITLE,
+                        call.argument<String>("title") ?: "Lagi berbagi layar di ridhotasa"
+                    )
+                    putExtra(
+                        ScreenShareForegroundService.EXTRA_TEXT,
+                        call.argument<String>("text") ?: "Ketuk untuk kembali ke Nobar"
+                    )
+                }
+                ContextCompat.startForegroundService(this, intent)
+                result.success(true)
+            }
+
+            "stopScreenShareService" -> {
+                val intent = Intent(this, ScreenShareForegroundService::class.java).apply {
+                    action = ScreenShareForegroundService.ACTION_STOP
+                }
+                startService(intent)
+                result.success(true)
+            }
+
+            "setAudioCommunicationMode" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                audioRouteHelper?.setCommunicationMode(enabled)
+                result.success(true)
+            }
+
+            "listAudioRoutes" -> {
+                result.success(audioRouteHelper?.listAudioRoutes() ?: emptyMap<String, Any>())
+            }
+
+            "selectAudioOutput" -> {
+                val id = call.argument<String>("id")
+                val kind = call.argument<String>("kind")
+                result.success(audioRouteHelper?.selectAudioOutput(id, kind) ?: false)
+            }
+
+            "isFcmConfigured" -> {
+                val hasRes = resources.getIdentifier("google_app_id", "string", packageName) != 0
+                result.success(BuildConfig.FCM_ENABLED && hasRes)
+            }
+
+            "getAndroidSurvivalStatus" -> {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
+                }
+                val fsiAllowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    nm.canUseFullScreenIntent()
+                } else {
+                    true
+                }
+                result.success(
+                    mapOf(
+                        "notifications_granted" to notifGranted,
+                        "battery_optimization_ignored" to pm.isIgnoringBatteryOptimizations(packageName),
+                        "full_screen_intent_allowed" to fsiAllowed,
+                        "can_install_packages" to packageManager.canRequestPackageInstalls()
+                    )
+                )
+            }
+
+            "requestIgnoreBatteryOptimizations" -> {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+                result.success(true)
+            }
+
+            "openFullScreenIntentSettings" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                }
+                result.success(true)
+            }
+
+            "canRequestPackageInstalls" -> {
+                result.success(packageManager.canRequestPackageInstalls())
+            }
+
+            "openUnknownAppSourcesSettings" -> {
+                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+                result.success(true)
+            }
+
+            "installApkFromCache" -> {
+                val apkPath = call.argument<String>("apk_path")
+                if (apkPath.isNullOrBlank()) {
+                    result.success(false)
+                    return
+                }
+                val file = File(apkPath)
+                if (!file.exists()) {
+                    result.success(false)
+                    return
+                }
+                try {
+                    val uri = FileProvider.getUriForFile(
+                        this,
+                        "$packageName.fileprovider",
+                        file
+                    )
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(installIntent)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("INSTALL_FAILED", e.message, null)
+                }
+            }
+
+            "configureWidgetBackgroundSync" -> {
+                val baseUrl = call.argument<String>("base_url") ?: ""
+                val token = call.argument<String>("access_token") ?: ""
+                getSharedPreferences(WidgetSyncWorker.CREDS_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(WidgetSyncWorker.KEY_BASE_URL, baseUrl)
+                    .putString(WidgetSyncWorker.KEY_ACCESS_TOKEN, token)
+                    .apply()
+                WidgetSyncWorker.schedulePeriodic(applicationContext)
+                result.success(true)
+            }
+
+            "clearWidgetBackgroundSync" -> {
+                getSharedPreferences(WidgetSyncWorker.CREDS_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .clear()
+                    .apply()
+                WidgetSyncWorker.cancelAll(applicationContext)
+                result.success(true)
+            }
+
+            "consumeInitialLaunchIntent" -> {
+                result.success(NativeEventDispatcher.consumePendingLaunch())
+            }
+
+            else -> result.notImplemented()
+        }
+    }
+
+    override fun onDestroy() {
+        audioRouteHelper?.dispose()
+        audioRouteHelper = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val METHOD_CHANNEL = "com.ridhotasa.ridhotasa/native"
+        private const val EVENT_CHANNEL = "com.ridhotasa.ridhotasa/native_events"
+    }
+}

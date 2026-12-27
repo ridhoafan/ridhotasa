@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#FFFDF9</color>
+    <color name="widget_border">#E3DBD0</color>
+    <color name="widget_pill_bg">#F4E2D4</color>
+    <color name="widget_photo_bg">#F1EBE2</color>
+    <color name="widget_text_primary">#241E1A</color>
+    <color name="widget_text_secondary">#6E635B</color>
+    <color name="widget_accent">#C96F3B</color>
+    <color name="widget_kangen_bg">#C7675E</color>
+    <color name="widget_kangen_text">#FFFDF9</color>
+    <color name="widget_online">#5B8E47</color>
+</resources>

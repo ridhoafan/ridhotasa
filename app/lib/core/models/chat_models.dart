@@ -1,0 +1,407 @@
+/// Channel, chat message, media attachment, watchlist, and checklist models.
+library;
+
+class Channel {
+  const Channel({
+    required this.id,
+    required this.slug,
+    required this.name,
+    required this.kind,
+    required this.icon,
+    required this.isSystem,
+    required this.position,
+    this.unreadCount = 0,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String slug;
+  final String name;
+  final String kind;
+  final String icon;
+  final bool isSystem;
+  final int position;
+  final int unreadCount;
+  final int createdAt;
+
+  factory Channel.fromJson(Map<String, dynamic> json) {
+    return Channel(
+      id: json['id'] as String,
+      slug: (json['slug'] as String?) ?? (json['id'] as String),
+      name: json['name'] as String,
+      kind: (json['kind'] as String?) ?? 'chat',
+      icon: (json['icon'] as String?) ?? 'chat_bubble',
+      isSystem: (json['is_system'] as bool?) ?? false,
+      position: (json['position'] as num?)?.toInt() ?? 0,
+      unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
+      createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'slug': slug,
+        'name': name,
+        'kind': kind,
+        'icon': icon,
+        'is_system': isSystem,
+        'position': position,
+        'unread_count': unreadCount,
+        'created_at': createdAt,
+      };
+
+  Channel copyWith({
+    String? id,
+    String? slug,
+    String? name,
+    String? kind,
+    String? icon,
+    bool? isSystem,
+    int? position,
+    int? unreadCount,
+    int? createdAt,
+  }) {
+    return Channel(
+      id: id ?? this.id,
+      slug: slug ?? this.slug,
+      name: name ?? this.name,
+      kind: kind ?? this.kind,
+      icon: icon ?? this.icon,
+      isSystem: isSystem ?? this.isSystem,
+      position: position ?? this.position,
+      unreadCount: unreadCount ?? this.unreadCount,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Channel &&
+          id == other.id &&
+          slug == other.slug &&
+          name == other.name &&
+          kind == other.kind &&
+          icon == other.icon &&
+          isSystem == other.isSystem &&
+          position == other.position &&
+          unreadCount == other.unreadCount &&
+          createdAt == other.createdAt;
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        slug,
+        name,
+        kind,
+        icon,
+        isSystem,
+        position,
+        unreadCount,
+        createdAt,
+      );
+}
+
+class ChannelsListResponse {
+  const ChannelsListResponse({required this.channels});
+
+  final List<Channel> channels;
+
+  factory ChannelsListResponse.fromJson(Map<String, dynamic> json) {
+    final list = (json['channels'] as List<dynamic>? ?? const [])
+        .map((e) => Channel.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
+    return ChannelsListResponse(channels: list);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'channels': channels.map((c) => c.toJson()).toList(growable: false),
+      };
+}
+
+class ReactionSummary {
+  const ReactionSummary({
+    required this.emoji,
+    required this.userIds,
+  });
+
+  final String emoji;
+  final List<int> userIds;
+
+  factory ReactionSummary.fromJson(Map<String, dynamic> json) {
+    return ReactionSummary(
+      emoji: json['emoji'] as String,
+      userIds: (json['user_ids'] as List<dynamic>? ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(growable: false),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'emoji': emoji,
+        'user_ids': userIds,
+      };
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! ReactionSummary || emoji != other.emoji) return false;
+    if (userIds.length != other.userIds.length) return false;
+    for (var i = 0; i < userIds.length; i++) {
+      if (userIds[i] != other.userIds[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(emoji, Object.hashAll(userIds));
+}
+
+class MediaAttachment {
+  const MediaAttachment({
+    required this.id,
+    required this.url,
+    this.thumbUrl,
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.originalName,
+    this.width,
+    this.height,
+    this.durationMs,
+  });
+
+  final String id;
+  final String url;
+  final String? thumbUrl;
+  final String mimeType;
+  final int sizeBytes;
+  final String originalName;
+  final int? width;
+  final int? height;
+  final int? durationMs;
+
+  factory MediaAttachment.fromJson(Map<String, dynamic> json) {
+    return MediaAttachment(
+      id: json['id'] as String,
+      url: json['url'] as String,
+      thumbUrl: json['thumb_url'] as String?,
+      mimeType: (json['mime_type'] as String?) ?? 'application/octet-stream',
+      sizeBytes: (json['size_bytes'] as num?)?.toInt() ?? 0,
+      originalName: (json['original_name'] as String?) ?? '',
+      width: (json['width'] as num?)?.toInt(),
+      height: (json['height'] as num?)?.toInt(),
+      durationMs: (json['duration_ms'] as num?)?.toInt(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'url': url,
+        'thumb_url': thumbUrl,
+        'mime_type': mimeType,
+        'size_bytes': sizeBytes,
+        'original_name': originalName,
+        'width': width,
+        'height': height,
+        'duration_ms': durationMs,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MediaAttachment &&
+          id == other.id &&
+          url == other.url &&
+          thumbUrl == other.thumbUrl &&
+          mimeType == other.mimeType &&
+          sizeBytes == other.sizeBytes &&
+          originalName == other.originalName &&
+          width == other.width &&
+          height == other.height &&
+          durationMs == other.durationMs;
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        url,
+        thumbUrl,
+        mimeType,
+        sizeBytes,
+        originalName,
+        width,
+        height,
+        durationMs,
+      );
+}
+
+class Message {
+  const Message({
+    required this.id,
+    required this.channelId,
+    required this.senderId,
+    this.replyToId,
+    required this.kind,
+    required this.body,
+    this.media,
+    required this.isPinned,
+    required this.reactions,
+    required this.createdAt,
+    this.editedAt,
+  });
+
+  final int id;
+  final String channelId;
+  final int senderId;
+  final int? replyToId;
+  final String kind;
+  final String body;
+  final MediaAttachment? media;
+  final bool isPinned;
+  final List<ReactionSummary> reactions;
+  final int createdAt;
+  final int? editedAt;
+
+  factory Message.fromJson(Map<String, dynamic> json) {
+    final mediaJson = json['media'];
+    return Message(
+      id: (json['id'] as num).toInt(),
+      channelId: json['channel_id'] as String,
+      senderId: (json['sender_id'] as num).toInt(),
+      replyToId: (json['reply_to_id'] as num?)?.toInt(),
+      kind: (json['kind'] as String?) ?? 'text',
+      body: (json['body'] as String?) ?? '',
+      media: mediaJson is Map<String, dynamic>
+          ? MediaAttachment.fromJson(mediaJson)
+          : null,
+      isPinned: (json['is_pinned'] as bool?) ?? false,
+      reactions: (json['reactions'] as List<dynamic>? ?? const [])
+          .map((e) => ReactionSummary.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false),
+      createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
+      editedAt: (json['edited_at'] as num?)?.toInt(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'channel_id': channelId,
+        'sender_id': senderId,
+        'reply_to_id': replyToId,
+        'kind': kind,
+        'body': body,
+        'media': media?.toJson(),
+        'is_pinned': isPinned,
+        'reactions': reactions.map((r) => r.toJson()).toList(growable: false),
+        'created_at': createdAt,
+        'edited_at': editedAt,
+      };
+
+  Message copyWith({
+    String? body,
+    bool? isPinned,
+    List<ReactionSummary>? reactions,
+    int? editedAt,
+  }) {
+    return Message(
+      id: id,
+      channelId: channelId,
+      senderId: senderId,
+      replyToId: replyToId,
+      kind: kind,
+      body: body ?? this.body,
+      media: media,
+      isPinned: isPinned ?? this.isPinned,
+      reactions: reactions ?? this.reactions,
+      createdAt: createdAt,
+      editedAt: editedAt ?? this.editedAt,
+    );
+  }
+}
+
+class WatchlistItem {
+  const WatchlistItem({
+    required this.id,
+    required this.title,
+    required this.sourceKind,
+    this.sourceUrl = '',
+    required this.status,
+    required this.addedBy,
+    this.rating,
+    this.note = '',
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final int id;
+  final String title;
+  final String sourceKind;
+  final String sourceUrl;
+  final String status;
+  final int addedBy;
+  final int? rating;
+  final String note;
+  final int createdAt;
+  final int updatedAt;
+
+  factory WatchlistItem.fromJson(Map<String, dynamic> json) {
+    return WatchlistItem(
+      id: (json['id'] as num).toInt(),
+      title: json['title'] as String,
+      sourceKind: (json['source_kind'] as String?) ?? 'other',
+      sourceUrl: (json['source_url'] as String?) ?? '',
+      status: (json['status'] as String?) ?? 'to_watch',
+      addedBy: (json['added_by'] as num).toInt(),
+      rating: (json['rating'] as num?)?.toInt(),
+      note: (json['note'] as String?) ?? '',
+      createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
+      updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'source_kind': sourceKind,
+        'source_url': sourceUrl,
+        'status': status,
+        'added_by': addedBy,
+        'rating': rating,
+        'note': note,
+        'created_at': createdAt,
+        'updated_at': updatedAt,
+      };
+}
+
+class ChecklistItem {
+  const ChecklistItem({
+    required this.id,
+    required this.title,
+    required this.isDone,
+    required this.createdBy,
+    required this.updatedAt,
+  });
+
+  final int id;
+  final String title;
+  final bool isDone;
+  final int createdBy;
+  final int updatedAt;
+
+  factory ChecklistItem.fromJson(Map<String, dynamic> json) {
+    return ChecklistItem(
+      id: (json['id'] as num).toInt(),
+      title: json['title'] as String,
+      isDone: (json['is_done'] as bool?) ?? false,
+      createdBy: (json['created_by'] as num).toInt(),
+      updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'is_done': isDone,
+        'created_by': createdBy,
+        'updated_at': updatedAt,
+      };
+}
