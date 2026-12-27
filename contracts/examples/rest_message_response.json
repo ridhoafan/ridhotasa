@@ -1,0 +1,32 @@
+{
+  "id": 105,
+  "channel_id": "obrolan",
+  "sender_id": 2,
+  "reply_to_id": 104,
+  "kind": "image",
+  "body": "Lihat deh kucing ini lucu banget!",
+  "media": {
+    "id": "med_01j9catphoto",
+    "url": "/api/media/med_01j9catphoto",
+    "thumb_url": "/api/media/med_01j9catphoto/thumb",
+    "mime_type": "image/jpeg",
+    "size_bytes": 428190,
+    "original_name": "kucing_lucu.jpg",
+    "width": 1280,
+    "height": 960,
+    "duration_ms": null
+  },
+  "is_pinned": false,
+  "reactions": [
+    {
+      "emoji": "❤️",
+      "user_ids": [1, 2]
+    },
+    {
+      "emoji": "😂",
+      "user_ids": [1]
+    }
+  ],
+  "created_at": 1735280005000,
+  "edited_at": null
+}

@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "type": "room.state",
+  "id": "evt_room_01",
+  "ts": 1735280010000,
+  "payload": {
+    "call_epoch": "epoch_01j9call001",
+    "started_at": 1735279500000,
+    "participants": [
+      {
+        "user_id": 1,
+        "user_slot": 0,
+        "device_id": "dev_win_ridho_01",
+        "connection_state": "connected",
+        "muted": false,
+        "deafened": false,
+        "cam_on": true,
+        "screen_on": true,
+        "sleep_mode": false,
+        "audio_preset": "normal",
+        "joined_at": 1735279500000
+      },
+      {
+        "user_id": 2,
+        "user_slot": 1,
+        "device_id": "dev_and_tasa_01",
+        "connection_state": "connected",
+        "muted": false,
+        "deafened": false,
+        "cam_on": false,
+        "screen_on": false,
+        "sleep_mode": false,
+        "audio_preset": "normal",
+        "joined_at": 1735280008000
+      }
+    ]
+  }
+}

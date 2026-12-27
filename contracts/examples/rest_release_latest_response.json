@@ -1,0 +1,14 @@
+{
+  "update_available": true,
+  "id": "rel_01j9v110android",
+  "platform": "android",
+  "version": "1.1.0",
+  "version_code": 2,
+  "mandatory": false,
+  "release_notes": "Nobar YouTube & file lokal makin mulus, plus widget foto Locket baru!",
+  "file_name": "ridhotasa-1.1.0.apk",
+  "size_bytes": 18452910,
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "download_url": "/api/releases/download/rel_01j9v110android",
+  "published_at": 1735280000000
+}

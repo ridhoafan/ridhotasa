@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "type": "call.incoming",
+  "id": "evt_ring_01",
+  "ts": 1735280020000,
+  "payload": {
+    "call_id": "call_01j9ring01",
+    "call_epoch": "epoch_01j9call001",
+    "caller_id": 1,
+    "caller_name": "Ridho",
+    "call_mode": "nobar",
+    "expires_at": 1735280065000
+  }
+}

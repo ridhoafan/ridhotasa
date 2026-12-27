@@ -1,0 +1,655 @@
+openapi: 3.1.0
+info:
+  title: ridhotasa Private 2-Person API
+  version: 1.0.0
+  description: >
+    Strictly private 2-person Discord-inspired LDR app backend (single-binary Go + SQLite WAL + embedded pion/turn).
+    Zero public registration; fixed user slots 1 (admin/impolite) and 2 (partner/polite).
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local development server
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: HMAC-Token
+    adminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+
+    UserProfile:
+      type: object
+      required: [id, username, display_name, role, status_preset, status_text, is_online, last_seen_at]
+      properties:
+        id: { type: integer, enum: [1, 2] }
+        username: { type: string }
+        display_name: { type: string }
+        role: { type: string, enum: [admin, partner] }
+        avatar_url: { type: [string, "null"] }
+        status_preset: { type: string, enum: [online, busy, nobar, sleep, offline] }
+        status_text: { type: string }
+        is_online: { type: boolean }
+        last_seen_at: { type: integer, format: int64 }
+
+    AuthLoginRequest:
+      type: object
+      required: [username, password, device_name, platform]
+      properties:
+        username: { type: string }
+        password: { type: string }
+        device_name: { type: string }
+        platform: { type: string, enum: [android, windows, other] }
+        app_version: { type: string }
+
+    AuthPairRequest:
+      type: object
+      required: [code, device_name, platform]
+      properties:
+        code: { type: string }
+        device_name: { type: string }
+        platform: { type: string, enum: [android, windows, other] }
+        app_version: { type: string }
+
+    AuthLoginResponse:
+      type: object
+      required: [access_token, refresh_token, expires_at, device_id, user, partner]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        expires_at: { type: integer, format: int64 }
+        device_id: { type: string }
+        user: { $ref: "#/components/schemas/UserProfile" }
+        partner: { $ref: "#/components/schemas/UserProfile" }
+
+    Channel:
+      type: object
+      required: [id, slug, name, kind, icon, is_system, position, created_at]
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [chat, watchlist, memories] }
+        icon: { type: string }
+        is_system: { type: boolean }
+        position: { type: integer }
+        unread_count: { type: integer }
+        created_at: { type: integer, format: int64 }
+
+    ReactionSummary:
+      type: object
+      required: [emoji, user_ids]
+      properties:
+        emoji: { type: string }
+        user_ids:
+          type: array
+          items: { type: integer }
+
+    MediaAttachment:
+      type: object
+      required: [id, url, mime_type, size_bytes, original_name]
+      properties:
+        id: { type: string }
+        url: { type: string }
+        thumb_url: { type: [string, "null"] }
+        mime_type: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        original_name: { type: string }
+        width: { type: [integer, "null"] }
+        height: { type: [integer, "null"] }
+        duration_ms: { type: [integer, "null"] }
+
+    Message:
+      type: object
+      required: [id, channel_id, sender_id, kind, body, is_pinned, reactions, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        channel_id: { type: string }
+        sender_id: { type: integer, enum: [1, 2] }
+        reply_to_id: { type: [integer, "null"], format: int64 }
+        kind: { type: string, enum: [text, image, voice, video, system, moment] }
+        body: { type: string }
+        media:
+          oneOf:
+            - $ref: "#/components/schemas/MediaAttachment"
+            - type: "null"
+        is_pinned: { type: boolean }
+        reactions:
+          type: array
+          items: { $ref: "#/components/schemas/ReactionSummary" }
+        created_at: { type: integer, format: int64 }
+        edited_at: { type: [integer, "null"], format: int64 }
+
+    WatchlistItem:
+      type: object
+      required: [id, title, source_kind, status, added_by, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        title: { type: string }
+        source_kind: { type: string, enum: [youtube, local, stream, other] }
+        source_url: { type: string }
+        status: { type: string, enum: [to_watch, watching, watched] }
+        added_by: { type: integer, enum: [1, 2] }
+        rating: { type: [integer, "null"], minimum: 1, maximum: 5 }
+        note: { type: string }
+        created_at: { type: integer, format: int64 }
+        updated_at: { type: integer, format: int64 }
+
+    ChecklistItem:
+      type: object
+      required: [id, title, is_done, created_by, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        title: { type: string }
+        is_done: { type: boolean }
+        created_by: { type: integer, enum: [1, 2] }
+        updated_at: { type: integer, format: int64 }
+
+    LocketPhoto:
+      type: object
+      required: [media_id, url, caption, sender_id, sent_at]
+      properties:
+        media_id: { type: string }
+        url: { type: string }
+        thumb_url: { type: [string, "null"] }
+        caption: { type: string }
+        sender_id: { type: integer, enum: [1, 2] }
+        sent_at: { type: integer, format: int64 }
+
+    WidgetSnapshotResponse:
+      type: object
+      required: [partner, in_voice_room, pinned_note, day_count, updated_at]
+      properties:
+        partner: { $ref: "#/components/schemas/UserProfile" }
+        in_voice_room: { type: boolean }
+        pinned_note: { type: string }
+        pinned_note_by: { type: [integer, "null"] }
+        anniversary_date: { type: [string, "null"], description: "YYYY-MM-DD" }
+        day_count: { type: integer }
+        next_meetup_at: { type: [integer, "null"], format: int64 }
+        next_meetup_label: { type: string }
+        locket_photo:
+          oneOf:
+            - $ref: "#/components/schemas/LocketPhoto"
+            - type: "null"
+        updated_at: { type: integer, format: int64 }
+
+    IceServerEntry:
+      type: object
+      required: [urls]
+      properties:
+        urls:
+          type: array
+          items: { type: string }
+        username: { type: string }
+        credential: { type: string }
+
+    RtcIceConfigResponse:
+      type: object
+      required: [ice_servers, ttl_seconds, expires_at, polite, user_slot]
+      properties:
+        ice_servers:
+          type: array
+          items: { $ref: "#/components/schemas/IceServerEntry" }
+        ttl_seconds: { type: integer }
+        expires_at: { type: integer, format: int64 }
+        polite: { type: boolean }
+        user_slot: { type: integer, enum: [0, 1] }
+
+    ReleaseLatestResponse:
+      type: object
+      required: [update_available, platform]
+      properties:
+        update_available: { type: boolean }
+        id: { type: string }
+        platform: { type: string, enum: [android, windows] }
+        version: { type: string }
+        version_code: { type: integer }
+        mandatory: { type: boolean }
+        release_notes: { type: string }
+        file_name: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        sha256: { type: string }
+        download_url: { type: string }
+        published_at: { type: integer, format: int64 }
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/health:
+    get:
+      security: []
+      summary: Liveness & readiness check
+      responses:
+        "200":
+          description: Server healthy
+
+  /api/auth/slots:
+    get:
+      security: []
+      summary: Public minimal profile cards (display_name, avatar_url, id) for the 2 fixed slots on login screen
+      responses:
+        "200":
+          description: 2 fixed user cards
+
+  /api/auth/login:
+    post:
+      security: []
+      summary: Login with username & password for one of the 2 fixed accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthLoginRequest" }
+      responses:
+        "200":
+          description: Login success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthLoginResponse" }
+
+  /api/auth/pair:
+    post:
+      security: []
+      summary: Partner 1-tap login using single-use 6-char pairing code or QR payload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthPairRequest" }
+      responses:
+        "200":
+          description: Pairing success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthLoginResponse" }
+
+  /api/auth/pairing-code:
+    post:
+      summary: Admin (slot 1) generates a single-use 10-minute pairing code for partner (slot 2)
+      responses:
+        "200":
+          description: Generated pairing code + QR payload
+
+  /api/auth/refresh:
+    post:
+      security: []
+      summary: Rotate refresh token and obtain fresh access token
+      responses:
+        "200":
+          description: Rotated tokens
+
+  /api/auth/logout:
+    post:
+      summary: Revoke current device session
+      responses:
+        "204":
+          description: Logged out
+
+  /api/auth/ws-ticket:
+    post:
+      summary: Issue short-lived single-use WebSocket upgrade ticket (30s TTL)
+      responses:
+        "200":
+          description: Ticket payload
+
+  /api/devices:
+    get:
+      summary: List active devices for current user
+      responses:
+        "200":
+          description: Device list
+
+  /api/devices/fcm-token:
+    put:
+      summary: Register or update Android FCM token for current device
+      responses:
+        "204":
+          description: Updated
+
+  /api/devices/{id}:
+    delete:
+      summary: Revoke a specific device session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Revoked
+
+  /api/me:
+    get:
+      summary: Current user & partner profile
+      responses:
+        "200":
+          description: Profiles
+
+  /api/me/profile:
+    patch:
+      summary: Update display_name or avatar_media_id
+      responses:
+        "200":
+          description: Updated profile
+
+  /api/me/status:
+    put:
+      summary: Update cozy status_preset and status_text (broadcasts WS + FCM widget_sync)
+      responses:
+        "200":
+          description: Updated status
+
+  /api/channels:
+    get:
+      summary: List all channels (starter spaces + custom user-created spaces)
+      responses:
+        "200":
+          description: Channel list
+    post:
+      summary: Create a custom space/channel (name, kind, icon)
+      responses:
+        "201":
+          description: Created channel
+
+  /api/channels/{id}:
+    patch:
+      summary: Rename or update icon/position of a channel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated channel
+    delete:
+      summary: Delete a custom channel (starter system channels cannot be deleted)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted
+
+  /api/channels/{id}/messages:
+    get:
+      summary: Paginated messages in channel (before_id cursor, limit default 50)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: before_id
+          in: query
+          schema: { type: integer }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50 }
+      responses:
+        "200":
+          description: Messages page
+    post:
+      summary: Post message to channel (broadcasts chat.message_created + FCM if partner offline)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: Created message
+
+  /api/messages/{id}:
+    patch:
+      summary: Edit own message body
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated message
+    delete:
+      summary: Soft-delete own message
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Deleted
+
+  /api/messages/{id}/pin:
+    put:
+      summary: Toggle pinned flag on message
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated pin state
+
+  /api/messages/{id}/reactions:
+    put:
+      summary: Toggle emoji reaction on message
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated reactions
+
+  /api/media:
+    post:
+      summary: Multipart upload for photos, voice notes, video clips, or Locket widget photos
+      responses:
+        "201":
+          description: Media metadata
+
+  /api/media/{id}:
+    get:
+      summary: Download or stream media with HTTP Range support
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Binary media stream
+
+  /api/media/{id}/thumb:
+    get:
+      summary: Download resized thumbnail for fast chat/widget loading
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Thumbnail image
+
+  /api/watchlist:
+    get:
+      summary: List shared watchlist items
+      responses:
+        "200":
+          description: Watchlist items
+    post:
+      summary: Add item to shared watchlist
+      responses:
+        "201":
+          description: Created item
+
+  /api/watchlist/{id}:
+    patch:
+      summary: Update status, rating, note, or title
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated item
+    delete:
+      summary: Remove watchlist item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Deleted
+
+  /api/ldr/widget-snapshot:
+    get:
+      summary: Single fast payload for Android Home Screen LDR + Locket Photo Widget and app header
+      responses:
+        "200":
+          description: Widget snapshot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WidgetSnapshotResponse" }
+
+  /api/ldr/meta:
+    patch:
+      summary: Update anniversary_date, next_meetup_at, next_meetup_label, or pinned_note
+      responses:
+        "200":
+          description: Updated widget snapshot
+
+  /api/ldr/locket:
+    post:
+      summary: Send a Locket-style photo + caption straight to partner's Android Home Screen widget (accepts media_id + caption, broadcasts WS + FCM widget_sync)
+      responses:
+        "200":
+          description: Updated widget snapshot with new Locket photo
+
+  /api/ldr/nudge:
+    post:
+      summary: Send gentle rate-limited "Kangen / Poke" nudge (WS + FCM high-priority wake-up)
+      responses:
+        "200":
+          description: Nudge dispatched
+
+  /api/ldr/checklist:
+    get:
+      summary: List shared date-ideas / next-meetup checklist items
+      responses:
+        "200":
+          description: Checklist items
+    post:
+      summary: Add checklist item
+      responses:
+        "201":
+          description: Created checklist item
+
+  /api/ldr/checklist/{id}:
+    patch:
+      summary: Toggle is_done or edit title
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated item
+    delete:
+      summary: Delete checklist item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Deleted
+
+  /api/rtc/ice-config:
+    get:
+      summary: Fetch ephemeral HMAC-SHA1 TURN/STUN credentials + deterministic polite role
+      responses:
+        "200":
+          description: ICE configuration
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RtcIceConfigResponse" }
+
+  /api/rtc/telemetry:
+    get:
+      summary: One-shot server telemetry snapshot for hidden Tech Inspector
+      responses:
+        "200":
+          description: Telemetry snapshot
+
+  /api/releases/latest:
+    get:
+      summary: Check latest available app release for Android (.apk) or Windows (.zip/.exe)
+      parameters:
+        - name: platform
+          in: query
+          required: true
+          schema: { type: string, enum: [android, windows] }
+        - name: current_code
+          in: query
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Latest release metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReleaseLatestResponse" }
+
+  /api/releases/download/{id}:
+    get:
+      summary: Stream release artifact with HTTP Range support and X-Checksum-SHA256 header
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Release binary stream
+
+  /api/releases/publish:
+    post:
+      security:
+        - bearerAuth: []
+        - adminToken: []
+      summary: Admin (slot 1) or X-Admin-Token publishes a new .apk or Windows .zip/.exe release
+      responses:
+        "201":
+          description: Published release metadata
+
+  /api/releases:
+    get:
+      summary: List release history
+      responses:
+        "200":
+          description: Release history list

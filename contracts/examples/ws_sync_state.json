@@ -1,0 +1,29 @@
+{
+  "v": 1,
+  "type": "sync.state",
+  "id": "sync_evt_07",
+  "ts": 1735280100000,
+  "payload": {
+    "active": true,
+    "session_id": "sync_01j9movie01",
+    "version": 7,
+    "source_type": "local_file",
+    "media_id": "spirited_away_1080p.mkv",
+    "title": "Spirited Away (1080p)",
+    "file_meta": {
+      "name": "spirited_away_1080p.mkv",
+      "duration_ms": 7475000,
+      "size_bytes": 2485129344,
+      "quick_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    },
+    "state": "playing",
+    "position_ms": 124500,
+    "playback_rate": 1.0,
+    "updated_at_server_ms": 1735280100000,
+    "controller_user_id": 1,
+    "actor_user_id": 1,
+    "op_id": "op_play_07",
+    "ready_user_ids": [1, 2],
+    "buffering_user_ids": []
+  }
+}

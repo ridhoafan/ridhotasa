@@ -1,0 +1,84 @@
+{
+  "v": 1,
+  "type": "state.snapshot",
+  "id": "snap_001",
+  "ts": 1735280000000,
+  "payload": {
+    "self": {
+      "id": 2,
+      "username": "tasa",
+      "display_name": "Tasa",
+      "role": "partner",
+      "avatar_url": "/api/media/med_avatar_2/thumb",
+      "status_preset": "online",
+      "status_text": "Baru pulang kuliah",
+      "is_online": true,
+      "last_seen_at": 1735280000000
+    },
+    "partner": {
+      "id": 1,
+      "username": "ridho",
+      "display_name": "Ridho",
+      "role": "admin",
+      "avatar_url": "/api/media/med_avatar_1/thumb",
+      "status_preset": "nobar",
+      "status_text": "Lagi siapin film",
+      "is_online": true,
+      "last_seen_at": 1735279995000
+    },
+    "room": {
+      "call_epoch": "epoch_01j9call001",
+      "started_at": 1735279500000,
+      "participants": [
+        {
+          "user_id": 1,
+          "user_slot": 0,
+          "device_id": "dev_win_ridho_01",
+          "connection_state": "connected",
+          "muted": false,
+          "deafened": false,
+          "cam_on": true,
+          "screen_on": false,
+          "sleep_mode": false,
+          "audio_preset": "normal",
+          "joined_at": 1735279500000
+        }
+      ]
+    },
+    "active_ring": null,
+    "sync": {
+      "active": false,
+      "session_id": "",
+      "version": 0,
+      "source_type": "none",
+      "media_id": "",
+      "title": "",
+      "file_meta": null,
+      "state": "paused",
+      "position_ms": 0,
+      "playback_rate": 1.0,
+      "updated_at_server_ms": 1735280000000,
+      "controller_user_id": 0,
+      "actor_user_id": 0,
+      "op_id": "",
+      "ready_user_ids": [],
+      "buffering_user_ids": []
+    },
+    "ice_config": {
+      "ice_servers": [
+        {
+          "urls": ["stun:127.0.0.1:3478"]
+        },
+        {
+          "urls": ["turn:127.0.0.1:3478?transport=udp"],
+          "username": "1735323200:2",
+          "credential": "k9M2xP8qL1vR7nW4jT6bC3yH0zF="
+        }
+      ],
+      "ttl_seconds": 43200,
+      "expires_at": 1735323200000,
+      "polite": true,
+      "user_slot": 1
+    }
+  }
+}

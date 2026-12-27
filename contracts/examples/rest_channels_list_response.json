@@ -1,0 +1,48 @@
+{
+  "channels": [
+    {
+      "id": "obrolan",
+      "slug": "obrolan",
+      "name": "obrolan",
+      "kind": "chat",
+      "icon": "chat_bubble",
+      "is_system": true,
+      "position": 0,
+      "unread_count": 2,
+      "created_at": 1735000000000
+    },
+    {
+      "id": "watchlist",
+      "slug": "watchlist",
+      "name": "watchlist",
+      "kind": "watchlist",
+      "icon": "movie",
+      "is_system": true,
+      "position": 1,
+      "unread_count": 0,
+      "created_at": 1735000000000
+    },
+    {
+      "id": "memori",
+      "slug": "memori",
+      "name": "memori",
+      "kind": "memories",
+      "icon": "photo_heart",
+      "is_system": true,
+      "position": 2,
+      "unread_count": 0,
+      "created_at": 1735000000000
+    },
+    {
+      "id": "ch_custom_kuliner",
+      "slug": "kuliner-date",
+      "name": "kuliner-date",
+      "kind": "chat",
+      "icon": "ramen",
+      "is_system": false,
+      "position": 3,
+      "unread_count": 1,
+      "created_at": 1735200000000
+    }
+  ]
+}

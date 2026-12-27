@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "type": "rtc.description",
+  "id": "rtc_desc_01",
+  "ts": 1735280025000,
+  "payload": {
+    "call_epoch": "epoch_01j9call001",
+    "from_user_id": 1,
+    "sdp_type": "offer",
+    "sdp": "v=0\r\no=- 123456789 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
+  }
+}

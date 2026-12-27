@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "type": "nudge.received",
+  "id": "nudge_042",
+  "ts": 1735280120000,
+  "payload": {
+    "id": 42,
+    "sender_id": 2,
+    "kind": "kangen",
+    "message": "Kangen banget nihh~",
+    "created_at": 1735280120000
+  }
+}

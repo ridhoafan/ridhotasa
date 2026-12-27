@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "type": "telemetry.server_stats",
+  "id": "tel_001",
+  "ts": 1735280110000,
+  "payload": {
+    "goroutines": 26,
+    "mem_alloc_mb": 14.8,
+    "turn_active_allocs": 1,
+    "turn_rx_bps": 2650000,
+    "turn_tx_bps": 2650000,
+    "ws_rtt_ms": 19,
+    "connected_devices": 2,
+    "uptime_sec": 3642
+  }
+}

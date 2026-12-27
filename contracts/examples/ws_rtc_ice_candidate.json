@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "type": "rtc.ice_candidate",
+  "id": "rtc_ice_01",
+  "ts": 1735280026000,
+  "payload": {
+    "call_epoch": "epoch_01j9call001",
+    "from_user_id": 1,
+    "candidate": "candidate:842163049 1 udp 1677729535 127.0.0.1 54321 typ host generation 0",
+    "sdp_mid": "0",
+    "sdp_mline_index": 0
+  }
+}

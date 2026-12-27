@@ -1,0 +1,29 @@
+{
+  "partner": {
+    "id": 1,
+    "username": "ridho",
+    "display_name": "Ridho",
+    "role": "admin",
+    "avatar_url": "/api/media/med_avatar_1/thumb",
+    "status_preset": "online",
+    "status_text": "Lagi di Ruang Berdua, yuk masuk!",
+    "is_online": true,
+    "last_seen_at": 1735280000000
+  },
+  "in_voice_room": true,
+  "pinned_note": "Jangan lupa minum air putih ya sayang",
+  "pinned_note_by": 1,
+  "anniversary_date": "2024-06-14",
+  "day_count": 561,
+  "next_meetup_at": 1736812800000,
+  "next_meetup_label": "Ketemu di Bandung",
+  "locket_photo": {
+    "media_id": "med_01j9locket01",
+    "url": "/api/media/med_01j9locket01",
+    "thumb_url": "/api/media/med_01j9locket01/thumb",
+    "caption": "Kopi pagi buat kamu",
+    "sender_id": 1,
+    "sent_at": 1735275000000
+  },
+  "updated_at": 1735280000000
+}

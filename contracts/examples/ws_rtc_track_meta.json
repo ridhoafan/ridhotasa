@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "type": "rtc.track_meta",
+  "id": "rtc_meta_01",
+  "ts": 1735280027000,
+  "payload": {
+    "call_epoch": "epoch_01j9call001",
+    "from_user_id": 1,
+    "stream_id": "stream_screen_01",
+    "track_id": "track_screen_vid_01",
+    "purpose": "screen_video",
+    "content_hint": "motion"
+  }
+}

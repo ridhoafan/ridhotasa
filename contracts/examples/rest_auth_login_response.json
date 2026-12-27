@@ -1,0 +1,28 @@
+{
+  "access_token": "eyJ1c2VyX2lkIjoxfQ.mock_hmac_signature",
+  "refresh_token": "rt_01j9k8m2n4p6q8r0s2t4u6v8w0x2y4z6",
+  "expires_at": 1735366400000,
+  "device_id": "dev_win_ridho_01",
+  "user": {
+    "id": 1,
+    "username": "ridho",
+    "display_name": "Ridho",
+    "role": "admin",
+    "avatar_url": "/api/media/med_avatar_1/thumb",
+    "status_preset": "online",
+    "status_text": "Lagi kangen sambil ngoding",
+    "is_online": true,
+    "last_seen_at": 1735280000000
+  },
+  "partner": {
+    "id": 2,
+    "username": "tasa",
+    "display_name": "Tasa",
+    "role": "partner",
+    "avatar_url": "/api/media/med_avatar_2/thumb",
+    "status_preset": "nobar",
+    "status_text": "Siap nonton bareng!",
+    "is_online": true,
+    "last_seen_at": 1735279990000
+  }
+}
