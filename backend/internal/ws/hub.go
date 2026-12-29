@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -57,6 +58,10 @@ type Hooks struct {
 	OnIncomingCall func(ctx context.Context, partnerID int, call rtc.CallIncomingPayload)
 	// OnCallCancel dispatches an FCM call_cancel wake-up to dismiss incoming ring UI.
 	OnCallCancel func(ctx context.Context, partnerID int, callID string)
+	// OnCallLogCreate persists a Discord-style call system message in # obrolan and returns (messageID, messagePayload, err).
+	OnCallLogCreate func(ctx context.Context, callerID int, body string) (int64, any, error)
+	// OnCallLogUpdate updates the active call system message in-place when the call ends or is missed.
+	OnCallLogUpdate func(ctx context.Context, messageID int64, body string) (any, error)
 }
 
 // HubConfig configures the 2-person WebSocket signaling hub.
@@ -104,11 +109,22 @@ type Hub struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu           sync.RWMutex
-	slots        [2]map[string]*clientConn // indexed by user_slot (0 or 1), keyed by conn.id
-	lastNudgeAt  [2]time.Time
-	nudgeSeq     atomic.Int64
-	shuttingDown atomic.Bool
+	mu            sync.RWMutex
+	slots         [2]map[string]*clientConn // indexed by user_slot (0 or 1), keyed by conn.id
+	lastNudgeAt   [2]time.Time
+	nudgeSeq      atomic.Int64
+	shuttingDown  atomic.Bool
+	callLogMu     sync.Mutex
+	activeCallLog *activeCallLog
+}
+
+type activeCallLog struct {
+	callEpoch   string
+	messageID   int64
+	callerID    int
+	callerName  string
+	startedAtMs int64
+	answered    bool
 }
 
 // NewHub constructs and starts background loops for the 2-person WebSocket Hub.
@@ -300,6 +316,9 @@ func (h *Hub) unregisterAndCleanup(c *clientConn) {
 			// Put active RTC participant into 10s reconnect grace window (never auto-kicks partner).
 			if roomState, changed := h.rtcMgr.MarkDeviceDisconnected(c.userID, c.deviceID, func(expiredState rtc.RoomState) {
 				h.BroadcastEvent("room.state", expiredState)
+				if len(expiredState.Participants) == 0 {
+					h.finalizeCallLog(context.Background(), false)
+				}
 			}); changed {
 				h.BroadcastEvent("room.state", roomState)
 			}
@@ -463,6 +482,7 @@ func (h *Hub) dispatch(ctx context.Context, c *clientConn, env Envelope) {
 	case "room.join":
 		var p rtc.JoinRoomRequest
 		_ = json.Unmarshal(env.Payload, &p)
+		wasEmpty := len(h.rtcMgr.RoomSnapshot().Participants) == 0
 		roomState, displacedDeviceID := h.rtcMgr.JoinRoom(c.userID, c.deviceID, p)
 		if displacedDeviceID != "" {
 			h.sendToUserDevice(c.userID, displacedDeviceID, "call.ended", "", rtc.CallEndedPayload{
@@ -473,12 +493,39 @@ func (h *Hub) dispatch(ctx context.Context, c *clientConn, env Envelope) {
 		h.BroadcastEvent("room.state", roomState)
 		h.pushWidgetUpdated(ctx, rtc.PartnerUserID(c.userID))
 
+		callerName := h.resolveDisplayName(ctx, c.userID)
+		if wasEmpty || len(roomState.Participants) == 1 {
+			created := h.ensureCallLogStarted(ctx, roomState.CallEpoch, c.userID, callerName, roomState.StartedAt, len(roomState.Participants) >= 2)
+			if created && h.hooks.OnIncomingCall != nil {
+				partnerID := rtc.PartnerUserID(c.userID)
+				if !h.rtcMgr.IsUserInVoiceRoom(partnerID) {
+					mode := p.CallMode
+					if mode == "" {
+						mode = "voice"
+					}
+					h.hooks.OnIncomingCall(ctx, partnerID, rtc.CallIncomingPayload{
+						CallID:     roomState.CallEpoch,
+						CallEpoch:  roomState.CallEpoch,
+						CallerID:   c.userID,
+						CallerName: callerName,
+						CallMode:   mode,
+						ExpiresAt:  time.Now().Add(45 * time.Second).UnixMilli(),
+					})
+				}
+			}
+		} else if len(roomState.Participants) >= 2 {
+			h.markCallLogAnswered(roomState.CallEpoch)
+		}
+
 	case "room.leave":
 		var p rtc.LeaveRoomRequest
 		_ = json.Unmarshal(env.Payload, &p)
 		if roomState, changed := h.rtcMgr.LeaveRoom(c.userID, c.deviceID); changed {
 			h.BroadcastEvent("room.state", roomState)
 			h.pushWidgetUpdated(ctx, rtc.PartnerUserID(c.userID))
+			if len(roomState.Participants) == 0 {
+				h.finalizeCallLog(ctx, false)
+			}
 		}
 
 	case "room.media_state":
@@ -511,12 +558,14 @@ func (h *Hub) dispatch(ctx context.Context, c *clientConn, env Envelope) {
 			if h.hooks.OnCallCancel != nil {
 				h.hooks.OnCallCancel(context.Background(), partnerID, ended.CallID)
 			}
+			h.finalizeCallLog(context.Background(), true)
 		})
 		if err != nil {
 			h.sendError(c, "call_ring_failed", err.Error(), env.ID)
 			return
 		}
 
+		h.ensureCallLogStarted(ctx, ring.CallEpoch, c.userID, callerName, time.Now().UnixMilli(), false)
 		h.BroadcastToUser(partnerID, "call.incoming", *ring)
 		if h.hooks.OnIncomingCall != nil {
 			h.hooks.OnIncomingCall(ctx, partnerID, *ring)
@@ -541,6 +590,7 @@ func (h *Hub) dispatch(ctx context.Context, c *clientConn, env Envelope) {
 			CallID: answered.CallID,
 			Reason: "answered_elsewhere",
 		})
+		h.markCallLogAnswered(roomState.CallEpoch)
 		h.BroadcastEvent("call.answered", *answered)
 		h.BroadcastEvent("room.state", roomState)
 		h.pushWidgetUpdated(ctx, rtc.PartnerUserID(c.userID))
@@ -550,6 +600,7 @@ func (h *Hub) dispatch(ctx context.Context, c *clientConn, env Envelope) {
 		_ = json.Unmarshal(env.Payload, &p)
 		if ended, ok := h.rtcMgr.RejectRing(c.userID, p.CallID, p.Reason); ok {
 			h.BroadcastEvent("call.ended", *ended)
+			h.finalizeCallLog(ctx, true)
 		}
 
 	case "call.cancel":
@@ -561,6 +612,7 @@ func (h *Hub) dispatch(ctx context.Context, c *clientConn, env Envelope) {
 			if h.hooks.OnCallCancel != nil {
 				h.hooks.OnCallCancel(ctx, partnerID, ended.CallID)
 			}
+			h.finalizeCallLog(ctx, true)
 		}
 
 	case "call.hangup":
@@ -576,6 +628,9 @@ func (h *Hub) dispatch(ctx context.Context, c *clientConn, env Envelope) {
 		if changed {
 			h.BroadcastEvent("room.state", roomState)
 			h.pushWidgetUpdated(ctx, rtc.PartnerUserID(c.userID))
+			if len(roomState.Participants) == 0 {
+				h.finalizeCallLog(ctx, false)
+			}
 		}
 
 	// --- D. WebRTC Perfect Negotiation & ICE ---
@@ -866,6 +921,97 @@ func (h *Hub) pushWidgetUpdated(ctx context.Context, targetUserID int) {
 	}
 	if snap, err := h.hooks.GetWidgetSnapshot(ctx, targetUserID); err == nil && snap != nil {
 		h.BroadcastToUser(targetUserID, "widget.updated", snap)
+	}
+}
+
+func (h *Hub) ensureCallLogStarted(ctx context.Context, callEpoch string, callerID int, callerName string, startedAtMs int64, answered bool) bool {
+	if h.hooks.OnCallLogCreate == nil || callEpoch == "" {
+		return false
+	}
+
+	h.callLogMu.Lock()
+	if h.activeCallLog != nil && h.activeCallLog.callEpoch == callEpoch {
+		if answered {
+			h.activeCallLog.answered = true
+		}
+		h.callLogMu.Unlock()
+		return false
+	}
+	h.callLogMu.Unlock()
+
+	if startedAtMs <= 0 {
+		startedAtMs = time.Now().UnixMilli()
+	}
+	body := fmt.Sprintf("[CALL_ACTIVE:%s:%s]", callEpoch, callerName)
+	msgID, msgPayload, err := h.hooks.OnCallLogCreate(ctx, callerID, body)
+	if err != nil {
+		h.logger.Warn("create call log system message failed", "err", err)
+		return false
+	}
+
+	h.callLogMu.Lock()
+	h.activeCallLog = &activeCallLog{
+		callEpoch:   callEpoch,
+		messageID:   msgID,
+		callerID:    callerID,
+		callerName:  callerName,
+		startedAtMs: startedAtMs,
+		answered:    answered,
+	}
+	h.callLogMu.Unlock()
+
+	if msgPayload != nil {
+		h.BroadcastEvent("chat.message_created", msgPayload)
+	}
+	return true
+}
+
+func (h *Hub) markCallLogAnswered(callEpoch string) {
+	h.callLogMu.Lock()
+	defer h.callLogMu.Unlock()
+	if h.activeCallLog != nil && (callEpoch == "" || h.activeCallLog.callEpoch == callEpoch) {
+		h.activeCallLog.answered = true
+	}
+}
+
+// finalizeCallLog updates the active call log message in # obrolan to [CALL_ENDED:<sec>] or [CALL_MISSED:<caller>].
+// If onlyIfUnanswered is true (e.g. ring rejected/canceled/timed out), it skips finalization if the call was already answered.
+func (h *Hub) finalizeCallLog(ctx context.Context, onlyIfUnanswered bool) {
+	if h.hooks.OnCallLogUpdate == nil {
+		return
+	}
+
+	h.callLogMu.Lock()
+	logEntry := h.activeCallLog
+	if logEntry == nil {
+		h.callLogMu.Unlock()
+		return
+	}
+	if onlyIfUnanswered && logEntry.answered {
+		h.callLogMu.Unlock()
+		return
+	}
+	h.activeCallLog = nil
+	h.callLogMu.Unlock()
+
+	var body string
+	if logEntry.answered {
+		durSec := (time.Now().UnixMilli() - logEntry.startedAtMs) / 1000
+		if durSec < 0 {
+			durSec = 0
+		}
+		body = fmt.Sprintf("[CALL_ENDED:%d]", durSec)
+	} else {
+		body = fmt.Sprintf("[CALL_MISSED:%s]", logEntry.callerName)
+	}
+
+	msgPayload, err := h.hooks.OnCallLogUpdate(ctx, logEntry.messageID, body)
+	if err != nil {
+		h.logger.Warn("update call log system message failed", "message_id", logEntry.messageID, "err", err)
+		return
+	}
+	if msgPayload != nil {
+		h.BroadcastEvent("chat.message_updated", msgPayload)
 	}
 }
 

@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ridhotasa/core/audio/audio.dart';
 import 'package:ridhotasa/core/models/models.dart';
+import 'package:ridhotasa/core/network/session_store.dart';
 import 'package:ridhotasa/core/sync/file_fingerprint.dart';
+import 'package:ridhotasa/core/sync/watch_sync_engine.dart';
 
 void main() {
   group('DualAudioMixer', () {
@@ -140,6 +142,119 @@ void main() {
         bufferingUserIds: [],
       );
       expect(paused.projectedPositionMs(1020000), equals(16000));
+    });
+  });
+
+  group('v1.1.0 YouTube anti-seek-loop guardrails', () {
+    test('blocks seek while buffering, during 6s play grace, during 15s cooldown, or on single spike', () {
+      // Buffering -> NEVER seek even with 10s drift.
+      expect(
+        WatchSyncEngine.shouldYouTubeAutoSeek(
+          driftMs: 10000,
+          consecutiveHighDriftSamples: 3,
+          isBuffering: true,
+          sincePlayStart: const Duration(seconds: 30),
+          sinceLastSeek: const Duration(seconds: 30),
+        ),
+        isFalse,
+      );
+
+      // Inside 6s post-play grace period -> NEVER seek.
+      expect(
+        WatchSyncEngine.shouldYouTubeAutoSeek(
+          driftMs: 5000,
+          consecutiveHighDriftSamples: 3,
+          isBuffering: false,
+          sincePlayStart: const Duration(seconds: 4),
+          sinceLastSeek: const Duration(seconds: 30),
+        ),
+        isFalse,
+      );
+
+      // Inside 15s seek cooldown -> NEVER seek.
+      expect(
+        WatchSyncEngine.shouldYouTubeAutoSeek(
+          driftMs: 5000,
+          consecutiveHighDriftSamples: 3,
+          isBuffering: false,
+          sincePlayStart: const Duration(seconds: 30),
+          sinceLastSeek: const Duration(seconds: 10),
+        ),
+        isFalse,
+      );
+
+      // Single drift sample (streak == 1) -> NEVER seek.
+      expect(
+        WatchSyncEngine.shouldYouTubeAutoSeek(
+          driftMs: 4500,
+          consecutiveHighDriftSamples: 1,
+          isBuffering: false,
+          sincePlayStart: const Duration(seconds: 30),
+          sinceLastSeek: const Duration(seconds: 30),
+        ),
+        isFalse,
+      );
+
+      // Within 3000ms threshold -> NEVER seek.
+      expect(
+        WatchSyncEngine.shouldYouTubeAutoSeek(
+          driftMs: 2500,
+          consecutiveHighDriftSamples: 4,
+          isBuffering: false,
+          sincePlayStart: const Duration(seconds: 30),
+          sinceLastSeek: const Duration(seconds: 30),
+        ),
+        isFalse,
+      );
+
+      // All guardrails satisfied -> seek permitted.
+      expect(
+        WatchSyncEngine.shouldYouTubeAutoSeek(
+          driftMs: 3500,
+          consecutiveHighDriftSamples: 2,
+          isBuffering: false,
+          sincePlayStart: const Duration(seconds: 20),
+          sinceLastSeek: const Duration(seconds: 20),
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('v1.1.0 Models & Default Server URL', () {
+    test('kDefaultServerUrl points to production ridhotasa server', () {
+      expect(kDefaultServerUrl, equals('https://ridhotasa.afandev.web.id'));
+    });
+
+    test('MemoryAlbum and LocketHistoryItem round-trip JSON cleanly', () {
+      final albumJson = <String, dynamic>{
+        'id': 7,
+        'title': 'Liburan Bandung',
+        'cover_media_id': 'med_01',
+        'cover_url': '/api/media/med_01/thumb',
+        'cover_thumb_url': '/api/media/med_01/thumb',
+        'item_count': 4,
+        'created_by': 1,
+        'created_at': 1735280000000,
+        'updated_at': 1735280005000,
+      };
+      final album = MemoryAlbum.fromJson(albumJson);
+      expect(album.title, 'Liburan Bandung');
+      expect(album.itemCount, 4);
+      expect(album.toJson(), equals(albumJson));
+
+      final locketJson = <String, dynamic>{
+        'id': 12,
+        'media_id': 'med_locket_12',
+        'url': '/api/media/med_locket_12',
+        'thumb_url': '/api/media/med_locket_12/thumb',
+        'caption': 'Kopi pagi',
+        'sender_id': 2,
+        'created_at': 1735280010000,
+      };
+      final item = LocketHistoryItem.fromJson(locketJson);
+      expect(item.caption, 'Kopi pagi');
+      expect(item.toJson(), equals(locketJson));
     });
   });
 }

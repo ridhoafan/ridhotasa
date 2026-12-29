@@ -8,9 +8,9 @@ import '../../core/models/models.dart';
 import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
+import '../widgets/photo_editor_screen.dart';
 
-/// Shared `# watchlist` space with status filters, star ratings, and
-/// 1-tap **"Tonton Bareng"** launcher into Ruang Berdua Watch-Sync.
+/// Shared `# watchlist` space with status filters and 1-tap "Nobar" launcher.
 class WatchlistView extends StatefulWidget {
   const WatchlistView({
     super.key,
@@ -120,19 +120,12 @@ class _WatchlistViewState extends State<WatchlistView> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: c.accentSoft,
-                              borderRadius: s.radiusMd,
-                            ),
-                            child: Icon(
-                              item.sourceKind == 'youtube'
-                                  ? Icons.play_circle_outline_rounded
-                                  : Icons.movie_outlined,
-                              color: c.accentPrimary,
-                            ),
+                          Icon(
+                            item.sourceKind == 'youtube'
+                                ? Icons.play_circle_outline_rounded
+                                : Icons.movie_outlined,
+                            color: c.accentPrimary,
+                            size: 24,
                           ),
                           SizedBox(width: s.sm),
                           Expanded(
@@ -141,34 +134,17 @@ class _WatchlistViewState extends State<WatchlistView> {
                               children: [
                                 Text(item.title, style: t.titleSm),
                                 if (item.note.isNotEmpty) ...[
-                                  SizedBox(height: 2),
+                                  SizedBox(height: s.xxs / 2),
                                   Text(item.note, style: t.bodySm),
                                 ],
                                 SizedBox(height: s.xs),
-                                Wrap(
-                                  spacing: s.xs,
-                                  runSpacing: s.xs,
-                                  children: [
-                                    _StatusTag(status: item.status),
-                                    if (item.sourceKind.isNotEmpty)
-                                      Container(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: s.xs,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: c.bgSurface,
-                                          borderRadius: s.radiusPill,
-                                          border: Border.all(
-                                            color: c.borderHairline,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          item.sourceKind,
-                                          style: t.overline,
-                                        ),
-                                      ),
-                                  ],
+                                Text(
+                                  '${_statusLabel(item.status)} \u00B7 ${item.sourceKind}',
+                                  style: t.overline.copyWith(
+                                    color: item.status == 'watched'
+                                        ? c.statusOnline
+                                        : c.textSecondary,
+                                  ),
                                 ),
                               ],
                             ),
@@ -227,6 +203,14 @@ class _WatchlistViewState extends State<WatchlistView> {
         ),
       ],
     );
+  }
+
+  static String _statusLabel(String status) {
+    return switch (status) {
+      'watching' => 'Lagi ditonton',
+      'watched' => 'Sudah selesai',
+      _ => 'Mau ditonton',
+    };
   }
 
   Future<void> _openAddDialog(BuildContext context) async {
@@ -323,23 +307,42 @@ class _WatchlistViewState extends State<WatchlistView> {
   }
 }
 
-/// `# memori` photo/moment vault + Locket preview banner.
+/// Permanent `# memori` + Album Collections + Locket Hub + Locket History Gallery.
 class MemoriesView extends StatelessWidget {
   const MemoriesView({
     super.key,
     required this.moments,
+    required this.albums,
+    required this.selectedAlbumId,
+    required this.sortOrder,
+    required this.locketHistory,
     required this.widgetSnapshot,
     required this.resolveMediaUrl,
     required this.mediaHeaders,
+    required this.onSelectAlbum,
+    required this.onChangeSort,
+    required this.onCreateAlbum,
+    required this.onDeleteAlbum,
+    required this.onMoveToAlbum,
     required this.onAddMoment,
     required this.onOpenLocket,
   });
 
   final List<Message> moments;
+  final List<MemoryAlbum> albums;
+  final int? selectedAlbumId;
+  final String sortOrder;
+  final List<LocketHistoryItem> locketHistory;
   final WidgetSnapshotResponse? widgetSnapshot;
   final String Function(String url) resolveMediaUrl;
   final Map<String, String> mediaHeaders;
-  final Future<void> Function(File file, String caption) onAddMoment;
+  final ValueChanged<int?> onSelectAlbum;
+  final ValueChanged<String> onChangeSort;
+  final Future<void> Function(String title) onCreateAlbum;
+  final Future<void> Function(int albumId) onDeleteAlbum;
+  final Future<void> Function(int messageId, int? albumId) onMoveToAlbum;
+  final Future<void> Function(File file, String caption, {int? albumId})
+      onAddMoment;
   final VoidCallback onOpenLocket;
 
   @override
@@ -352,72 +355,190 @@ class MemoriesView extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.all(s.md),
       children: [
-        // Locket Home Screen Widget Preview Strip
+        // 1. Locket Hub (Polaroid Header + 1-tap "Jepret Locket")
         Container(
-          padding: EdgeInsets.all(s.sm),
+          padding: EdgeInsets.all(s.md),
           decoration: BoxDecoration(
             color: c.bgSurface,
             borderRadius: s.radiusLg,
             border: Border.all(color: c.borderHairline),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ClipRRect(
-                borderRadius: s.radiusMd,
-                child: SizedBox(
-                  width: 72,
-                  height: 72,
-                  child: locket != null
-                      ? Image.network(
-                          resolveMediaUrl(locket.thumbUrl ?? locket.url),
-                          headers: mediaHeaders,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              const CuteGiftMascot(size: 52),
-                        )
-                      : ColoredBox(
-                          color: c.bgCanvas,
-                          child: const Center(
-                            child: MochiKopiPair(width: 64, height: 48),
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: s.radiusMd,
+                    child: SizedBox(
+                      width: 72,
+                      height: 72,
+                      child: locket != null
+                          ? Image.network(
+                              resolveMediaUrl(locket.thumbUrl ?? locket.url),
+                              headers: mediaHeaders,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const CuteGiftMascot(size: 52),
+                            )
+                          : ColoredBox(
+                              color: c.bgCanvas,
+                              child: const Center(
+                                child: MochiKopiPair(width: 64, height: 48),
+                              ),
+                            ),
+                    ),
+                  ),
+                  SizedBox(width: s.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Locket Layar Depan', style: t.titleSm),
+                        SizedBox(height: s.xxs),
+                        Text(
+                          locket != null && locket.caption.isNotEmpty
+                              ? '\u201C${locket.caption}\u201D'
+                              : AppCopy.emptyLocketText,
+                          style: t.bodySm,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: s.xs),
+                  FilledButton.icon(
+                    onPressed: onOpenLocket,
+                    icon: const Icon(Icons.camera_alt_rounded, size: 16),
+                    label: const Text('Jepret'),
+                  ),
+                ],
+              ),
+
+              // Scrollable Riwayat Locket (Locket History)
+              if (locketHistory.isNotEmpty) ...[
+                SizedBox(height: s.md),
+                Text('Riwayat Locket', style: t.overline),
+                SizedBox(height: s.xs),
+                SizedBox(
+                  height: 92,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: locketHistory.length,
+                    separatorBuilder: (_, __) => SizedBox(width: s.xs),
+                    itemBuilder: (context, idx) {
+                      final item = locketHistory[idx];
+                      return SizedBox(
+                        width: 76,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ClipRRect(
+                              borderRadius: s.radiusSm,
+                              child: Image.network(
+                                resolveMediaUrl(item.thumbUrl ?? item.url),
+                                headers: mediaHeaders,
+                                width: 76,
+                                height: 68,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => ColoredBox(
+                                  color: c.bgCanvas,
+                                  child: const SizedBox(width: 76, height: 68),
+                                ),
+                              ),
+                            ),
+                            SizedBox(height: s.xxs),
+                            Text(
+                              item.caption.isNotEmpty
+                                  ? item.caption
+                                  : DateFormat('d/M').format(
+                                      DateTime.fromMillisecondsSinceEpoch(
+                                        item.createdAt,
+                                      ),
+                                    ),
+                              style: t.overline,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        SizedBox(height: s.lg),
+
+        // 2. Album Collections Header + Sortir + Simpan Momen
+        Row(
+          children: [
+            Expanded(child: Text('Album Memori', style: t.displayMd)),
+            OutlinedButton.icon(
+              onPressed: () => _pickAndEditMoment(context),
+              icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+              label: const Text('Simpan Momen'),
+            ),
+          ],
+        ),
+        SizedBox(height: s.sm),
+
+        // Album filter chips + Buat Album Baru + Sortir (Terbaru / Terlama)
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _FilterPill(
+                      label: 'Semua',
+                      selected: selectedAlbumId == null,
+                      onTap: () => onSelectAlbum(null),
+                    ),
+                    SizedBox(width: s.xs),
+                    ...albums.map(
+                      (album) => Padding(
+                        padding: EdgeInsets.only(right: s.xs),
+                        child: GestureDetector(
+                          onLongPress: () => _confirmDeleteAlbum(context, album),
+                          child: _FilterPill(
+                            label: '${album.title} (${album.itemCount})',
+                            selected: selectedAlbumId == album.id,
+                            onTap: () => onSelectAlbum(album.id),
                           ),
                         ),
-                ),
-              ),
-              SizedBox(width: s.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Locket Layar Depan', style: t.titleSm),
-                    SizedBox(height: 2),
-                    Text(
-                      locket != null && locket.caption.isNotEmpty
-                          ? '\u201C${locket.caption}\u201D'
-                          : AppCopy.emptyLocketText,
-                      style: t.bodySm,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    ActionChip(
+                      avatar: Icon(
+                        Icons.add_rounded,
+                        size: 16,
+                        color: c.accentPrimary,
+                      ),
+                      label: const Text('Album Baru'),
+                      onPressed: () => _openCreateAlbumDialog(context),
                     ),
                   ],
                 ),
               ),
-              SizedBox(width: s.xs),
-              FilledButton(
-                onPressed: onOpenLocket,
-                child: const Text('Kirim'),
+            ),
+            SizedBox(width: s.xs),
+            IconButton(
+              tooltip: sortOrder == 'newest'
+                  ? 'Urutkan: Terlama dulu'
+                  : 'Urutkan: Terbaru dulu',
+              onPressed: () =>
+                  onChangeSort(sortOrder == 'newest' ? 'oldest' : 'newest'),
+              icon: Icon(
+                sortOrder == 'newest'
+                    ? Icons.arrow_downward_rounded
+                    : Icons.arrow_upward_rounded,
+                size: 20,
               ),
-            ],
-          ),
-        ),
-        SizedBox(height: s.md),
-
-        Row(
-          children: [
-            Expanded(child: Text('Album Memori Berdua', style: t.displayMd)),
-            OutlinedButton.icon(
-              onPressed: () => _pickMoment(context),
-              icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-              label: const Text('Simpan Momen'),
             ),
           ],
         ),
@@ -428,7 +549,7 @@ class MemoriesView extends StatelessWidget {
             kind: EmptyMascotKind.memories,
             message: AppCopy.emptyMemori,
             actionLabel: 'Simpan Momen Pertama',
-            onAction: () => _pickMoment(context),
+            onAction: () => _pickAndEditMoment(context),
           )
         else
           ...moments.map((m) {
@@ -442,7 +563,20 @@ class MemoriesView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(dateLabel, style: t.overline),
+                  Row(
+                    children: [
+                      Expanded(child: Text(dateLabel, style: t.overline)),
+                      if (albums.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: () => _openMoveToAlbumSheet(context, m),
+                          icon: const Icon(
+                            Icons.drive_file_move_outlined,
+                            size: 16,
+                          ),
+                          label: const Text('Album'),
+                        ),
+                    ],
+                  ),
                   SizedBox(height: s.xs),
                   if (m.media != null)
                     ClipRRect(
@@ -470,25 +604,20 @@ class MemoriesView extends StatelessWidget {
     );
   }
 
-  Future<void> _pickMoment(BuildContext context) async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1920,
-      imageQuality: 90,
-    );
-    if (picked == null || !context.mounted) return;
+  Future<void> _openCreateAlbumDialog(BuildContext context) async {
     final ctrl = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Cerita momen ini', style: ctx.text.titleMd),
+        title: Text('Buat Album Baru', style: ctx.text.titleMd),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           decoration: const InputDecoration(
-            hintText: 'Tulis sedikit kenangan biar inget terus...',
+            labelText: 'Nama album',
+            hintText: 'mis. Liburan Bandung atau Date Night',
           ),
+          onSubmitted: (_) => Navigator.of(ctx).pop(true),
         ),
         actions: [
           TextButton(
@@ -497,15 +626,104 @@ class MemoriesView extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Simpan'),
+            child: const Text('Buat'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && ctrl.text.trim().isNotEmpty) {
+      await onCreateAlbum(ctrl.text.trim());
+    }
+    ctrl.dispose();
+  }
+
+  Future<void> _confirmDeleteAlbum(
+    BuildContext context,
+    MemoryAlbum album,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Hapus album "${album.title}"?', style: ctx.text.titleMd),
+        content: const Text(
+          'Foto-foto di dalamnya tetap tersimpan aman di Memori.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Hapus Album'),
           ),
         ],
       ),
     );
     if (ok == true) {
-      await onAddMoment(File(picked.path), ctrl.text.trim());
+      await onDeleteAlbum(album.id);
     }
-    ctrl.dispose();
+  }
+
+  Future<void> _openMoveToAlbumSheet(BuildContext context, Message msg) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: EdgeInsets.all(ctx.space.md),
+              child: Text('Simpan ke Album', style: ctx.text.titleMd),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Tanpa album (Semua Memori)'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                onMoveToAlbum(msg.id, null);
+              },
+            ),
+            ...albums.map(
+              (a) => ListTile(
+                leading: const Icon(Icons.folder_outlined),
+                title: Text(a.title),
+                trailing: msg.albumId == a.id
+                    ? Icon(Icons.check_rounded, color: ctx.colors.accentPrimary)
+                    : null,
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  onMoveToAlbum(msg.id, a.id);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAndEditMoment(BuildContext context) async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1920,
+      imageQuality: 90,
+    );
+    if (picked == null || !context.mounted) return;
+
+    final edited = await Navigator.of(context).push<PhotoEditorResult>(
+      MaterialPageRoute<PhotoEditorResult>(
+        builder: (_) => PhotoEditorScreen(
+          imageFile: File(picked.path),
+          mode: PhotoEditorMode.chat,
+          captionHint: 'Tulis sedikit kenangan biar ingat terus...',
+        ),
+      ),
+    );
+    if (edited == null) return;
+    await onAddMoment(edited.file, edited.caption, albumId: selectedAlbumId);
   }
 }
 
@@ -643,34 +861,6 @@ class _FilterPill extends StatelessWidget {
         color: selected ? c.accentPrimary : c.textSecondary,
       ),
       shape: RoundedRectangleBorder(borderRadius: s.radiusPill),
-    );
-  }
-}
-
-class _StatusTag extends StatelessWidget {
-  const _StatusTag({required this.status});
-
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final s = context.space;
-    final t = context.text;
-
-    final (label, color) = switch (status) {
-      'watching' => ('Lagi ditonton', c.accentPrimary),
-      'watched' => ('Sudah selesai', c.statusOnline),
-      _ => ('Mau ditonton', c.textSecondary),
-    };
-
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: s.xs, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: s.radiusPill,
-      ),
-      child: Text(label, style: t.overline.copyWith(color: color)),
     );
   }
 }

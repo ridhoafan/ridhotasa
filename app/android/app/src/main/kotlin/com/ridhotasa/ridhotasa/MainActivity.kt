@@ -2,14 +2,17 @@ package com.ridhotasa.ridhotasa
 
 import android.Manifest
 import android.app.NotificationManager
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Rational
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -21,6 +24,7 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var audioRouteHelper: AudioRouteHelper? = null
+    private var videoCallPipEnabled: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,33 +41,78 @@ class MainActivity : FlutterActivity() {
         captureLaunchIntent(intent)
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (videoCallPipEnabled && !isInPictureInPictureMode) {
+            tryEnterPipMode()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        NativeEventDispatcher.emit(
+            mapOf(
+                "event" to "pip_mode_changed",
+                "in_pip" to isInPictureInPictureMode
+            )
+        )
+    }
+
+    private fun buildPipParams(autoEnter: Boolean = videoCallPipEnabled): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9, 16))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun tryEnterPipMode(): Boolean {
+        return try {
+            if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                return false
+            }
+            enterPictureInPictureMode(buildPipParams())
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun captureLaunchIntent(intent: Intent?) {
         if (intent == null) return
-        val action = intent.getStringExtra("action")
-        val uriString = intent.data?.toString()
-        if (action == null && uriString == null) return
+        try {
+            val action = intent.getStringExtra("action")
+            val uriString = intent.data?.toString()
+            if (action == null && uriString == null) return
 
-        val payload = mutableMapOf<String, Any>()
-        if (action != null) payload["action"] = action
-        if (uriString != null) payload["uri"] = uriString
-        intent.getStringExtra("call_id")?.let { payload["call_id"] = it }
-        intent.getStringExtra("partner_name")?.let { payload["partner_name"] = it }
-        intent.getStringExtra("mode")?.let { payload["mode"] = it }
+            val payload = mutableMapOf<String, Any>()
+            if (action != null) payload["action"] = action
+            if (uriString != null) payload["uri"] = uriString
+            intent.getStringExtra("call_id")?.let { payload["call_id"] = it }
+            intent.getStringExtra("partner_name")?.let { payload["partner_name"] = it }
+            intent.getStringExtra("mode")?.let { payload["mode"] = it }
 
-        if (action == "accept_call") {
-            CallForegroundService.dismissIncomingCallNotification(this)
-            NativeEventDispatcher.emit(
-                mapOf(
-                    "event" to "call_action_accept",
-                    "call_id" to (payload["call_id"] ?: ""),
-                    "mode" to (payload["mode"] ?: "voice")
+            if (action == "accept_call") {
+                CallForegroundService.dismissIncomingCallNotification(this)
+                NativeEventDispatcher.emit(
+                    mapOf(
+                        "event" to "call_action_accept",
+                        "call_id" to (payload["call_id"] ?: ""),
+                        "mode" to (payload["mode"] ?: "voice")
+                    )
                 )
-            )
-        } else if (action == "open_room") {
-            NativeEventDispatcher.emit(mapOf("event" to "call_action_open_room"))
-        }
+            } else if (action == "open_room") {
+                NativeEventDispatcher.emit(mapOf("event" to "call_action_open_room"))
+            }
 
-        NativeEventDispatcher.setPendingLaunch(payload)
+            NativeEventDispatcher.setPendingLaunch(payload)
+        } catch (_: Throwable) {
+            // Never crash on malformed external/widget launch intents.
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -303,6 +352,22 @@ class MainActivity : FlutterActivity() {
 
             "consumeInitialLaunchIntent" -> {
                 result.success(NativeEventDispatcher.consumePendingLaunch())
+            }
+
+            "setVideoCallPipEnabled" -> {
+                videoCallPipEnabled = call.argument<Boolean>("enabled") ?: false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    try {
+                        if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                            setPictureInPictureParams(buildPipParams(videoCallPipEnabled))
+                        }
+                    } catch (_: Throwable) {}
+                }
+                result.success(true)
+            }
+
+            "enterPipMode" -> {
+                result.success(tryEnterPipMode())
             }
 
             else -> result.notImplemented()

@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../audio/audio.dart';
 import '../models/models.dart';
@@ -41,6 +42,8 @@ class RtcCallState {
     this.audioPreset = AudioPreset.normal,
     this.screenPreset = ScreenShareQualityPreset.motion1080p60,
     this.localScreenAudioCaptured = false,
+    this.localVideoAspectRatio = 0.5625,
+    this.remoteVideoAspectRatio = 1.7777,
     this.remoteCameraActive = false,
     this.remoteScreenActive = false,
     this.remoteScreenAudioActive = false,
@@ -61,6 +64,13 @@ class RtcCallState {
   final AudioPreset audioPreset;
   final ScreenShareQualityPreset screenPreset;
   final bool localScreenAudioCaptured;
+
+  /// Dynamic aspect ratio of local self-camera (defaults to 9:16 on mobile, 16:9 on desktop).
+  final double localVideoAspectRatio;
+
+  /// Dynamic aspect ratio of remote partner camera.
+  final double remoteVideoAspectRatio;
+
   final bool remoteCameraActive;
   final bool remoteScreenActive;
   final bool remoteScreenAudioActive;
@@ -81,6 +91,8 @@ class RtcCallState {
     AudioPreset? audioPreset,
     ScreenShareQualityPreset? screenPreset,
     bool? localScreenAudioCaptured,
+    double? localVideoAspectRatio,
+    double? remoteVideoAspectRatio,
     bool? remoteCameraActive,
     bool? remoteScreenActive,
     bool? remoteScreenAudioActive,
@@ -102,6 +114,10 @@ class RtcCallState {
       screenPreset: screenPreset ?? this.screenPreset,
       localScreenAudioCaptured:
           localScreenAudioCaptured ?? this.localScreenAudioCaptured,
+      localVideoAspectRatio:
+          localVideoAspectRatio ?? this.localVideoAspectRatio,
+      remoteVideoAspectRatio:
+          remoteVideoAspectRatio ?? this.remoteVideoAspectRatio,
       remoteCameraActive: remoteCameraActive ?? this.remoteCameraActive,
       remoteScreenActive: remoteScreenActive ?? this.remoteScreenActive,
       remoteScreenAudioActive:
@@ -156,8 +172,18 @@ class RtcEngine {
 
   late final RtcTelemetryCollector telemetry;
 
-  final ValueNotifier<RtcCallState> state =
-      ValueNotifier<RtcCallState>(const RtcCallState());
+  final ValueNotifier<RtcCallState> state = ValueNotifier<RtcCallState>(
+    RtcCallState(
+      localVideoAspectRatio: _defaultLocalAspectRatio(),
+    ),
+  );
+
+  static double _defaultLocalAspectRatio() {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      return 9.0 / 16.0; // 0.5625 portrait default on mobile
+    }
+    return 16.0 / 9.0; // 1.7777 landscape default on desktop
+  }
 
   // Dedicated video renderers owned strictly by RtcEngine (wrap in RepaintBoundary in UI).
   final RTCVideoRenderer localCameraRenderer = RTCVideoRenderer();
@@ -213,8 +239,32 @@ class RtcEngine {
       localScreenRenderer.initialize(),
       remoteScreenRenderer.initialize(),
     ]);
+    localCameraRenderer.onResize = _syncLocalVideoAspectRatio;
+    remoteCameraRenderer.onResize = _syncRemoteVideoAspectRatio;
     _renderersInitialized = true;
     await audioRoute.refreshDevices();
+  }
+
+  void _syncLocalVideoAspectRatio() {
+    if (_disposed) return;
+    final val = localCameraRenderer.value;
+    if (val.width > 0 && val.height > 0) {
+      final ar = val.aspectRatio.clamp(0.35, 2.5);
+      if ((ar - state.value.localVideoAspectRatio).abs() > 0.01) {
+        state.value = state.value.copyWith(localVideoAspectRatio: ar);
+      }
+    }
+  }
+
+  void _syncRemoteVideoAspectRatio() {
+    if (_disposed) return;
+    final val = remoteCameraRenderer.value;
+    if (val.width > 0 && val.height > 0) {
+      final ar = val.aspectRatio.clamp(0.35, 2.5);
+      if ((ar - state.value.remoteVideoAspectRatio).abs() > 0.01) {
+        state.value = state.value.copyWith(remoteVideoAspectRatio: ar);
+      }
+    }
   }
 
   void configureIdentity({
@@ -238,6 +288,7 @@ class RtcEngine {
   }
 
   /// Joins permanent Ruang Berdua voice/video room (audio-first by default).
+  /// Supports Sleep Video Call (`withCamera: true, sleepMode: true`).
   Future<void> joinRoom({
     String callMode = 'voice',
     bool withCamera = false,
@@ -252,7 +303,7 @@ class RtcEngine {
     state.value = state.value.copyWith(
       phase: RtcConnectionPhase.joining,
       inRoom: true,
-      camOn: withCamera && !sleepMode,
+      camOn: false,
       sleepMode: sleepMode,
       audioPreset: preset,
       statusHint: 'Nyambungin suara kalian...',
@@ -265,8 +316,9 @@ class RtcEngine {
     );
 
     await _acquireVoiceTrack(preset: preset);
-    if (withCamera && !sleepMode) {
-      await _acquireCameraTrack();
+    if (withCamera) {
+      final camOk = await _acquireCameraTrack(batteryFriendly: sleepMode);
+      state.value = state.value.copyWith(camOn: camOk);
     }
 
     _ws.sendRoomJoin(
@@ -341,17 +393,21 @@ class RtcEngine {
     }
   }
 
+  /// Enables/disables OLED Sleep Mode (`Lampu Mati`).
+  /// v1.1.0 Sleep Video Call: NEVER forcibly kills the camera! Camera stays
+  /// live and freely toggleable while audio switches to Whisper preset and
+  /// camera bitrate gently lowers to battery-friendly 480p20 when sleeping.
   Future<void> setSleepMode(bool enabled) async {
     if (state.value.sleepMode == enabled) return;
     final nextPreset = enabled ? AudioPreset.whisper : AudioPreset.normal;
-    if (enabled && state.value.camOn) {
-      await toggleCamera(false);
-    }
     if (enabled && state.value.screenOn) {
       await stopScreenShare();
     }
     state.value = state.value.copyWith(sleepMode: enabled);
     await setAudioPreset(nextPreset);
+    if (state.value.camOn) {
+      await _applyCameraSenderBitrateCap(batteryFriendly: enabled);
+    }
     _syncRoomMediaState();
     await _callForegroundService.updateCallService(
       partnerName: _partnerName,
@@ -364,9 +420,23 @@ class RtcEngine {
     final next = enabled ?? !state.value.camOn;
     if (next == state.value.camOn) return;
     if (next) {
-      await _acquireCameraTrack();
+      await initialize();
+      final acquired = await _acquireCameraTrack(
+        batteryFriendly: state.value.sleepMode,
+      );
+      if (!acquired) {
+        state.value = state.value.copyWith(
+          camOn: false,
+          statusHint: 'Izin kamera belum diberikan — aktifkan di pengaturan ya.',
+        );
+        return;
+      }
+      // Show self-camera preview immediately even when solo (no remote peer yet).
+      state.value = state.value.copyWith(camOn: true, statusHint: null);
       await _attachCameraTrackToPeer();
-      state.value = state.value.copyWith(camOn: true, sleepMode: false);
+      if (state.value.sleepMode) {
+        await _applyCameraSenderBitrateCap(batteryFriendly: true);
+      }
     } else {
       await _stopLocalCamera();
       state.value = state.value.copyWith(camOn: false);
@@ -872,10 +942,26 @@ class RtcEngine {
   // Local Track Acquisition & Routing
   // ---------------------------------------------------------------------------
 
+  Future<bool> _ensureAndroidPermission(Permission permission) async {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      final status = await permission.status;
+      if (status.isGranted) return true;
+      final requested = await permission.request();
+      return requested.isGranted;
+    } catch (_) {
+      // Allow graceful fallback in headless/unit test environments.
+      return true;
+    }
+  }
+
   Future<void> _acquireVoiceTrack({
     required AudioPreset preset,
     bool replaceExisting = false,
   }) async {
+    final micGranted = await _ensureAndroidPermission(Permission.microphone);
+    if (!micGranted) return;
+
     final isWhisper = preset == AudioPreset.whisper;
     final constraints = <String, dynamic>{
       'audio': {
@@ -922,20 +1008,48 @@ class RtcEngine {
     }
   }
 
-  Future<void> _acquireCameraTrack() async {
-    if (_localCameraStream != null) return;
+  Future<bool> _acquireCameraTrack({bool batteryFriendly = false}) async {
+    if (_localCameraStream != null) {
+      localCameraRenderer.srcObject = _localCameraStream;
+      _syncLocalVideoAspectRatio();
+      return true;
+    }
+    final camGranted = await _ensureAndroidPermission(Permission.camera);
+    if (!camGranted) return false;
     try {
       final stream = await navigator.mediaDevices.getUserMedia({
         'audio': false,
         'video': {
           'facingMode': 'user',
-          'width': {'ideal': 1280},
-          'height': {'ideal': 720},
-          'frameRate': {'ideal': 30},
+          'width': {'ideal': batteryFriendly ? 640 : 1280},
+          'height': {'ideal': batteryFriendly ? 480 : 720},
+          'frameRate': {'ideal': batteryFriendly ? 20 : 30},
         },
       });
       _localCameraStream = stream;
       localCameraRenderer.srcObject = stream;
+      _syncLocalVideoAspectRatio();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _applyCameraSenderBitrateCap({
+    required bool batteryFriendly,
+  }) async {
+    final sender = _cameraSender;
+    if (sender == null) return;
+    try {
+      final params = sender.parameters;
+      if (params.encodings == null || params.encodings!.isEmpty) {
+        params.encodings = [RTCRtpEncoding()];
+      }
+      for (final enc in params.encodings!) {
+        enc.maxBitrate = batteryFriendly ? 600000 : 1500000;
+        enc.maxFramerate = batteryFriendly ? 20 : 30;
+      }
+      await sender.setParameters(params);
     } catch (_) {}
   }
 

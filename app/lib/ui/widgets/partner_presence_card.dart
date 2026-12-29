@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/models/models.dart';
 import '../../theme/app_theme.dart';
@@ -7,7 +8,8 @@ import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
 
 /// Warm partner presence card for Windows Desktop rail & Mobile Ruang header.
-/// Supports 1-tap "Kangen ♡" nudge and long-press quick nudge preset picker.
+/// Flattened per anti-slop R-14 (zero nested boxes): uses typography & spacing
+/// instead of a bordered box inside a bordered box.
 class PartnerPresenceCard extends StatelessWidget {
   const PartnerPresenceCard({
     super.key,
@@ -15,6 +17,8 @@ class PartnerPresenceCard extends StatelessWidget {
     required this.inVoiceRoom,
     this.dayCount = 0,
     this.pinnedNote = '',
+    this.resolveMediaUrl,
+    this.mediaHeaders = const <String, String>{},
     this.audioLevelListenable,
     required this.onSendKangen,
     this.onTapCard,
@@ -24,6 +28,8 @@ class PartnerPresenceCard extends StatelessWidget {
   final bool inVoiceRoom;
   final int dayCount;
   final String pinnedNote;
+  final String Function(String url)? resolveMediaUrl;
+  final Map<String, String> mediaHeaders;
   final ValueListenable<double>? audioLevelListenable;
   final ValueChanged<String> onSendKangen;
   final VoidCallback? onTapCard;
@@ -55,11 +61,11 @@ class PartnerPresenceCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  MascotAvatarBadge(
-                    character: mascotForUserSlot(partner.id),
-                    mood: mascotMoodFromPreset(partner.statusPreset),
-                    isOnline: partner.isOnline,
+                  _PartnerAvatar(
+                    partner: partner,
                     size: 42,
+                    resolveMediaUrl: resolveMediaUrl,
+                    mediaHeaders: mediaHeaders,
                     audioLevelListenable: audioLevelListenable,
                   ),
                   SizedBox(width: s.sm),
@@ -76,7 +82,7 @@ class PartnerPresenceCard extends StatelessWidget {
                         SizedBox(height: s.xxs / 2),
                         Text(
                           inVoiceRoom
-                              ? 'Di Ruang Berdua \u00B7 Yuk nyusul!'
+                              ? 'Di Ruang Berdua, yuk nyusul'
                               : statusSummary,
                           style: t.bodySm.copyWith(
                             color: inVoiceRoom
@@ -93,40 +99,19 @@ class PartnerPresenceCard extends StatelessWidget {
                   _KangenButton(onSendKangen: onSendKangen),
                 ],
               ),
-              if (dayCount > 0) ...[
+              if (dayCount > 0 || pinnedNote.isNotEmpty) ...[
                 SizedBox(height: s.xs),
-                Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: s.xs,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: c.accentSoft,
-                    borderRadius: s.radiusPill,
-                  ),
-                  child: Text(
-                    'Hari ke-$dayCount',
+                if (dayCount > 0)
+                  Text(
+                    'Hari ke-$dayCount bersama',
                     style: t.overline.copyWith(
                       color: c.accentPrimary,
-                      letterSpacing: 0.2,
+                      letterSpacing: 0.3,
                     ),
                   ),
-                ),
-              ],
-              if (pinnedNote.isNotEmpty) ...[
-                SizedBox(height: s.xs),
-                Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: s.xs,
-                    vertical: s.xxs + 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: c.bgCanvas.withValues(alpha: 0.65),
-                    borderRadius: s.radiusSm,
-                    border: Border.all(color: c.borderHairline),
-                  ),
-                  child: Text(
+                if (pinnedNote.isNotEmpty) ...[
+                  if (dayCount > 0) SizedBox(height: s.xxs),
+                  Text(
                     '\u201C$pinnedNote\u201D',
                     style: t.bodySm.copyWith(
                       fontStyle: FontStyle.italic,
@@ -135,7 +120,7 @@ class PartnerPresenceCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ),
+                ],
               ],
             ],
           ),
@@ -151,12 +136,16 @@ class PartnerTopPill extends StatelessWidget {
     super.key,
     required this.partner,
     required this.inVoiceRoom,
+    this.resolveMediaUrl,
+    this.mediaHeaders = const <String, String>{},
     required this.onSendKangen,
     required this.onTapPartner,
   });
 
   final UserProfile partner;
   final bool inVoiceRoom;
+  final String Function(String url)? resolveMediaUrl;
+  final Map<String, String> mediaHeaders;
   final ValueChanged<String> onSendKangen;
   final VoidCallback onTapPartner;
 
@@ -171,16 +160,16 @@ class PartnerTopPill extends StatelessWidget {
         Expanded(
           child: InkWell(
             onTap: onTapPartner,
-            borderRadius: s.radiusPill,
+            borderRadius: s.radiusMd,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: s.minTouchTarget),
               child: Row(
                 children: [
-                  MascotAvatarBadge(
-                    character: mascotForUserSlot(partner.id),
-                    mood: mascotMoodFromPreset(partner.statusPreset),
-                    isOnline: partner.isOnline,
+                  _PartnerAvatar(
+                    partner: partner,
                     size: 38,
+                    resolveMediaUrl: resolveMediaUrl,
+                    mediaHeaders: mediaHeaders,
                   ),
                   SizedBox(width: s.sm),
                   Expanded(
@@ -222,6 +211,71 @@ class PartnerTopPill extends StatelessWidget {
   }
 }
 
+class _PartnerAvatar extends StatelessWidget {
+  const _PartnerAvatar({
+    required this.partner,
+    required this.size,
+    this.resolveMediaUrl,
+    this.mediaHeaders = const <String, String>{},
+    this.audioLevelListenable,
+  });
+
+  final UserProfile partner;
+  final double size;
+  final String Function(String url)? resolveMediaUrl;
+  final Map<String, String> mediaHeaders;
+  final ValueListenable<double>? audioLevelListenable;
+
+  @override
+  Widget build(BuildContext context) {
+    final avatarUrl = partner.avatarUrl;
+    if (avatarUrl != null && avatarUrl.isNotEmpty && resolveMediaUrl != null) {
+      final c = context.colors;
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          ClipOval(
+            child: Image.network(
+              resolveMediaUrl!(avatarUrl),
+              headers: mediaHeaders,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => MascotAvatarBadge(
+                character: mascotForUserSlot(partner.id),
+                mood: mascotMoodFromPreset(partner.statusPreset),
+                isOnline: partner.isOnline,
+                size: size,
+                audioLevelListenable: audioLevelListenable,
+              ),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              width: 11,
+              height: 11,
+              decoration: BoxDecoration(
+                color: partner.isOnline ? c.statusOnline : c.textMuted,
+                shape: BoxShape.circle,
+                border: Border.all(color: c.bgRail, width: 2),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return MascotAvatarBadge(
+      character: mascotForUserSlot(partner.id),
+      mood: mascotMoodFromPreset(partner.statusPreset),
+      isOnline: partner.isOnline,
+      size: size,
+      audioLevelListenable: audioLevelListenable,
+    );
+  }
+}
+
 class _KangenButton extends StatelessWidget {
   const _KangenButton({required this.onSendKangen});
 
@@ -234,10 +288,10 @@ class _KangenButton extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: 'Kirim kode kangen',
+      label: 'Kirim sapaan kangen',
       hint: 'Ketuk untuk kirim kangen, tahan untuk pilih pesan',
       child: Tooltip(
-        message: 'Kangen \u2661 (tahan untuk pilihan pesan)',
+        message: 'Kangen (tahan untuk pilihan pesan)',
         child: Material(
           color: c.accentPartnerSoft,
           shape: RoundedRectangleBorder(
@@ -246,7 +300,10 @@ class _KangenButton extends StatelessWidget {
           ),
           child: InkWell(
             borderRadius: s.radiusPill,
-            onTap: () => onSendKangen(AppCopy.defaultKangen),
+            onTap: () {
+              HapticFeedback.mediumImpact();
+              onSendKangen(AppCopy.defaultKangen);
+            },
             onLongPress: () => _showPresetPicker(context),
             child: ConstrainedBox(
               constraints: BoxConstraints(
@@ -279,7 +336,7 @@ class _KangenButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Kirim sapaan kangen \u2661', style: t.titleMd),
+                Text('Kirim sapaan kangen', style: t.titleMd),
                 SizedBox(height: s.sm),
                 ...AppCopy.kangenPresets.map(
                   (msg) => ListTile(
@@ -300,6 +357,7 @@ class _KangenButton extends StatelessWidget {
       },
     );
     if (picked != null) {
+      HapticFeedback.mediumImpact();
       onSendKangen(picked);
     }
   }

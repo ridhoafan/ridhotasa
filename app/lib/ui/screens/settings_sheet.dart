@@ -1,19 +1,23 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/models/models.dart';
 import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
+import '../widgets/photo_editor_screen.dart';
 
 /// Warm Settings & Profile sheet:
+/// - Tap own avatar -> Camera/Gallery -> 1:1 [PhotoEditorScreen] -> update profile picture!
 /// - Cozy status preset & status text editor
 /// - Theme mode selector (Senja / Lampu Mati OLED / Pagi)
 /// - Admin 6-char pairing code generator (slot 1 only)
-/// - Android 2-step survival shortcut
-/// - In-App Update check
-/// - Hidden 7-tap App Version unlock for Developer Tech/WebRTC Inspector!
+/// - Android 2-step survival shortcut & In-App Update checker
+/// - Hidden 7-tap App Version unlock for Developer Tech/WebRTC Inspector
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({
     super.key,
@@ -21,7 +25,10 @@ class SettingsSheet extends StatefulWidget {
     required this.appVersionLabel,
     required this.themeController,
     required this.techInspectorUnlocked,
+    required this.resolveMediaUrl,
+    required this.mediaHeaders,
     required this.onUpdateStatus,
+    required this.onUpdateAvatar,
     required this.onGeneratePairingCode,
     required this.onCheckForUpdate,
     required this.onOpenAndroidSurvival,
@@ -34,7 +41,10 @@ class SettingsSheet extends StatefulWidget {
   final String appVersionLabel;
   final ThemeController themeController;
   final bool techInspectorUnlocked;
+  final String Function(String url) resolveMediaUrl;
+  final Map<String, String> mediaHeaders;
   final Future<void> Function(String preset, String text) onUpdateStatus;
+  final Future<void> Function(File avatarFile) onUpdateAvatar;
   final Future<PairingCodeResponse?> Function() onGeneratePairingCode;
   final Future<void> Function() onCheckForUpdate;
   final VoidCallback onOpenAndroidSurvival;
@@ -51,6 +61,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
   late final TextEditingController _statusText;
   PairingCodeResponse? _pairingCode;
   bool _generatingCode = false;
+  bool _uploadingAvatar = false;
   int _versionTapCount = 0;
   late bool _devUnlocked;
 
@@ -82,12 +93,71 @@ class _SettingsSheetState extends State<SettingsSheet> {
     }
   }
 
+  Future<void> _changeAvatar() async {
+    if (_uploadingAvatar) return;
+    final isMobile = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    ImageSource? source = ImageSource.gallery;
+    if (isMobile) {
+      source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Ambil foto dari kamera'),
+                onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Pilih foto dari galeri'),
+                onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (source == null || !mounted) return;
+
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 1024,
+      imageQuality: 88,
+    );
+    if (picked == null || !mounted) return;
+
+    final edited = await Navigator.of(context).push<PhotoEditorResult>(
+      MaterialPageRoute<PhotoEditorResult>(
+        builder: (_) => PhotoEditorScreen(
+          imageFile: File(picked.path),
+          mode: PhotoEditorMode.avatar,
+        ),
+      ),
+    );
+    if (edited == null || !mounted) return;
+
+    setState(() => _uploadingAvatar = true);
+    try {
+      await widget.onUpdateAvatar(edited.file);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Foto profil berhasil diperbarui.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
     final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final avatarUrl = widget.selfUser.avatarUrl;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -96,13 +166,68 @@ class _SettingsSheetState extends State<SettingsSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header
+            // Header with editable profile picture
             Row(
               children: [
-                MascotAvatarBadge(
-                  character: mascotForUserSlot(widget.selfUser.id),
-                  mood: mascotMoodFromPreset(_statusPreset),
-                  size: 52,
+                Semantics(
+                  button: true,
+                  label: 'Ganti foto profil',
+                  child: InkWell(
+                    borderRadius: s.radiusPill,
+                    onTap: _changeAvatar,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        if (avatarUrl != null && avatarUrl.isNotEmpty)
+                          ClipOval(
+                            child: Image.network(
+                              widget.resolveMediaUrl(avatarUrl),
+                              headers: widget.mediaHeaders,
+                              width: 56,
+                              height: 56,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => MascotAvatarBadge(
+                                character: mascotForUserSlot(widget.selfUser.id),
+                                mood: mascotMoodFromPreset(_statusPreset),
+                                size: 56,
+                              ),
+                            ),
+                          )
+                        else
+                          MascotAvatarBadge(
+                            character: mascotForUserSlot(widget.selfUser.id),
+                            mood: mascotMoodFromPreset(_statusPreset),
+                            size: 56,
+                          ),
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: c.accentPrimary,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: c.bgSurface, width: 2),
+                            ),
+                            child: _uploadingAvatar
+                                ? Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.8,
+                                      color: c.accentOnPrimary,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.edit_rounded,
+                                    size: 12,
+                                    color: c.accentOnPrimary,
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
                 SizedBox(width: s.md),
                 Expanded(
@@ -110,7 +235,10 @@ class _SettingsSheetState extends State<SettingsSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(widget.selfUser.displayName, style: t.titleMd),
-                      Text('@${widget.selfUser.username}', style: t.bodySm),
+                      Text(
+                        'Ketuk foto untuk mengganti avatar',
+                        style: t.bodySm.copyWith(fontSize: 12),
+                      ),
                     ],
                   ),
                 ),
@@ -165,7 +293,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                     );
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Status diperbarui \u2728')),
+                        const SnackBar(content: Text('Status diperbarui.')),
                       );
                     }
                   },
@@ -196,42 +324,42 @@ class _SettingsSheetState extends State<SettingsSheet> {
                           child: InkWell(
                             borderRadius: s.radiusMd,
                             onTap: () => widget.themeController.setTheme(mode),
-                          child: Container(
-                            constraints: BoxConstraints(
-                              minHeight: s.minTouchTarget,
-                            ),
-                            padding: EdgeInsets.all(s.xs),
-                            decoration: BoxDecoration(
-                              color: selected ? c.accentSoft : c.bgCanvas,
-                              borderRadius: s.radiusMd,
-                              border: Border.all(
-                                color: selected
-                                    ? c.accentPrimary
-                                    : c.borderHairline,
+                            child: Container(
+                              constraints: BoxConstraints(
+                                minHeight: s.minTouchTarget,
+                              ),
+                              padding: EdgeInsets.all(s.xs),
+                              decoration: BoxDecoration(
+                                color: selected ? c.accentSoft : c.bgCanvas,
+                                borderRadius: s.radiusMd,
+                                border: Border.all(
+                                  color: selected
+                                      ? c.accentPrimary
+                                      : c.borderHairline,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    mode.label,
+                                    style: t.labelSm.copyWith(
+                                      color: selected
+                                          ? c.accentPrimary
+                                          : c.textPrimary,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  Text(
+                                    mode.description,
+                                    style: t.overline,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
                               ),
                             ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  mode.label,
-                                  style: t.labelSm.copyWith(
-                                    color: selected
-                                        ? c.accentPrimary
-                                        : c.textPrimary,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                                Text(
-                                  mode.description,
-                                  style: t.overline,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
                           ),
-                        ),
                         ),
                       ),
                     );
@@ -277,7 +405,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                               );
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Kode pasangan disalin!'),
+                                  content: Text('Kode pasangan disalin.'),
                                 ),
                               );
                             },
@@ -322,7 +450,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                   color: c.statusSleep,
                 ),
                 title: const Text('Pengaturan Sleep-Call Android'),
-                subtitle: const Text('Notifikasi & bebas batasan baterai'),
+                subtitle: const Text('Notifikasi dan bebas batasan baterai'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () {
                   Navigator.of(context).pop();
@@ -342,7 +470,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
               onTap: widget.onCheckForUpdate,
             ),
 
-            // Developer Tech Inspector toggle — ONLY visible after 7-tap unlock!
+            // Developer Tech Inspector toggle — ONLY visible after 7-tap unlock
             if (_devUnlocked) ...[
               const Divider(),
               SwitchListTile(

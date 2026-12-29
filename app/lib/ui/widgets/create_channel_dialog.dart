@@ -23,7 +23,7 @@ const List<({String key, IconData icon, String label})> kSpaceIconChoices = [
   (key: 'restaurant', icon: Icons.restaurant_outlined, label: 'Kuliner'),
   (key: 'flight', icon: Icons.flight_takeoff_rounded, label: 'Liburan'),
   (key: 'music_note', icon: Icons.music_note_rounded, label: 'Lagu'),
-  (key: 'auto_awesome', icon: Icons.auto_awesome_outlined, label: 'Wishlist'),
+  (key: 'auto_awesome', icon: Icons.bookmark_border_rounded, label: 'Catatan'),
 ];
 
 IconData iconDataForChannel(String iconKey, String kind) {
@@ -37,7 +37,7 @@ IconData iconDataForChannel(String iconKey, String kind) {
   };
 }
 
-/// Modal dialog for creating or renaming a custom space/channel.
+/// Focused modal dialog for creating or renaming a custom chat space (`kind: 'chat'`).
 class CreateChannelDialog extends StatefulWidget {
   const CreateChannelDialog({
     super.key,
@@ -58,14 +58,12 @@ class CreateChannelDialog extends StatefulWidget {
 
 class _CreateChannelDialogState extends State<CreateChannelDialog> {
   late final TextEditingController _nameController;
-  late String _kind;
   late String _icon;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.initialName);
-    _kind = widget.initialKind;
     _icon = widget.initialIcon;
   }
 
@@ -97,37 +95,11 @@ class _CreateChannelDialogState extends State<CreateChannelDialog> {
                 controller: _nameController,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  labelText: 'Nama ruang',
+                  labelText: 'Nama ruang obrolan',
                   hintText: AppCopy.createSpaceHint,
                 ),
                 onSubmitted: (_) => _submit(),
               ),
-              if (!widget.isEditing) ...[
-                SizedBox(height: s.md),
-                Text('Jenis ruang', style: t.labelSm),
-                SizedBox(height: s.xs),
-                Wrap(
-                  spacing: s.xs,
-                  runSpacing: s.xs,
-                  children: [
-                    _KindChip(
-                      label: 'Obrolan',
-                      selected: _kind == 'chat',
-                      onTap: () => setState(() => _kind = 'chat'),
-                    ),
-                    _KindChip(
-                      label: 'Watchlist',
-                      selected: _kind == 'watchlist',
-                      onTap: () => setState(() => _kind = 'watchlist'),
-                    ),
-                    _KindChip(
-                      label: 'Memori',
-                      selected: _kind == 'memories',
-                      onTap: () => setState(() => _kind = 'memories'),
-                    ),
-                  ],
-                ),
-              ],
               SizedBox(height: s.md),
               Text('Pilih ikon', style: t.labelSm),
               SizedBox(height: s.xs),
@@ -136,25 +108,30 @@ class _CreateChannelDialogState extends State<CreateChannelDialog> {
                 runSpacing: s.xs,
                 children: kSpaceIconChoices.map((choice) {
                   final selected = _icon == choice.key;
-                  return Tooltip(
-                    message: choice.label,
-                    child: InkWell(
-                      borderRadius: s.radiusMd,
-                      onTap: () => setState(() => _icon = choice.key),
-                      child: Container(
-                        width: s.minTouchTarget,
-                        height: s.minTouchTarget,
-                        decoration: BoxDecoration(
-                          color: selected ? c.accentSoft : c.bgCanvas,
-                          borderRadius: s.radiusMd,
-                          border: Border.all(
-                            color: selected ? c.accentPrimary : c.borderHairline,
+                  return Semantics(
+                    button: true,
+                    selected: selected,
+                    label: 'Ikon ${choice.label}',
+                    child: Tooltip(
+                      message: choice.label,
+                      child: InkWell(
+                        borderRadius: s.radiusMd,
+                        onTap: () => setState(() => _icon = choice.key),
+                        child: Container(
+                          width: s.minTouchTarget,
+                          height: s.minTouchTarget,
+                          decoration: BoxDecoration(
+                            color: selected ? c.accentSoft : c.bgCanvas,
+                            borderRadius: s.radiusMd,
+                            border: Border.all(
+                              color: selected ? c.accentPrimary : c.borderHairline,
+                            ),
                           ),
-                        ),
-                        child: Icon(
-                          choice.icon,
-                          size: 20,
-                          color: selected ? c.accentPrimary : c.textSecondary,
+                          child: Icon(
+                            choice.icon,
+                            size: 20,
+                            color: selected ? c.accentPrimary : c.textSecondary,
+                          ),
                         ),
                       ),
                     ),
@@ -182,41 +159,11 @@ class _CreateChannelDialogState extends State<CreateChannelDialog> {
     final trimmed = _nameController.text.trim();
     if (trimmed.isEmpty) return;
     Navigator.of(context).pop(
-      CreateChannelResult(name: trimmed, kind: _kind, icon: _icon),
-    );
-  }
-}
-
-class _KindChip extends StatelessWidget {
-  const _KindChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final s = context.space;
-    final t = context.text;
-
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => onTap(),
-      selectedColor: c.accentSoft,
-      backgroundColor: c.bgCanvas,
-      side: BorderSide(
-        color: selected ? c.accentPrimary : c.borderHairline,
+      CreateChannelResult(
+        name: trimmed,
+        kind: widget.isEditing ? widget.initialKind : 'chat',
+        icon: _icon,
       ),
-      labelStyle: t.labelSm.copyWith(
-        color: selected ? c.accentPrimary : c.textSecondary,
-      ),
-      shape: RoundedRectangleBorder(borderRadius: s.radiusPill),
     );
   }
 }

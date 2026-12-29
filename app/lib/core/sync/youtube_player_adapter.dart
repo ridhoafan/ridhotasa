@@ -111,8 +111,11 @@ class YouTubePlayerAdapter implements WatchSyncPlayerAdapter {
   Future<void> seekTo(int positionMs) async {
     final ctrl = _webController;
     if (ctrl == null || _disposed) return;
+    // Never seek while YouTube player is actively buffering (prevents reload loops).
+    if (_playback.value.isBuffering) return;
     final sec = (positionMs.clamp(0, 86400000) / 1000.0).toStringAsFixed(3);
-    await ctrl.evaluateJavascript(source: 'window.rtSeek($sec);');
+    // Always pass allowSeekAhead = true so YouTube doesn't flush/reload buffered ranges.
+    await ctrl.evaluateJavascript(source: 'window.rtSeek($sec, true);');
     _playback.value = _playback.value.copyWith(positionMs: positionMs);
   }
 
@@ -268,7 +271,7 @@ class YouTubePlayerAdapter implements WatchSyncPlayerAdapter {
   };
   window.rtPlay = function() { if (player && player.playVideo) player.playVideo(); };
   window.rtPause = function() { if (player && player.pauseVideo) player.pauseVideo(); };
-  window.rtSeek = function(sec) { if (player && player.seekTo) player.seekTo(sec, true); };
+  window.rtSeek = function(sec, allowAhead) { if (player && player.seekTo) player.seekTo(sec, allowAhead !== false); };
   window.rtSetRate = function(r) { if (player && player.setPlaybackRate) player.setPlaybackRate(r); };
   window.rtSetVolume = function(v) { if (player && player.setVolume) player.setVolume(v); };
 </script>

@@ -2,9 +2,11 @@ import 'app_updater.dart';
 import 'audio_route_controller.dart';
 import 'ldr_home_widget_bridge.dart';
 import 'native_call_bridge.dart';
+import 'pip_bridge.dart';
 import 'push_doorbell_service.dart';
 import 'rtc_platform_adapters.dart';
 import 'screen_share_service_bridge.dart';
+import 'sound_fx_service.dart';
 import 'windows_desktop_bridge.dart';
 
 export 'app_updater.dart';
@@ -12,9 +14,11 @@ export 'audio_route_controller.dart';
 export 'ldr_home_widget_bridge.dart';
 export 'native_call_bridge.dart';
 export 'native_channel.dart';
+export 'pip_bridge.dart';
 export 'push_doorbell_service.dart';
 export 'rtc_platform_adapters.dart';
 export 'screen_share_service_bridge.dart';
+export 'sound_fx_service.dart';
 export 'windows_desktop_bridge.dart';
 
 /// Unified facade holding all native platform bridges for `ridhotasa`.
@@ -27,13 +31,17 @@ class PlatformServices {
     LdrHomeWidgetBridge? homeWidget,
     AppUpdater? updater,
     WindowsDesktopBridge? windowsDesktop,
+    PipBridge? pip,
+    SoundFxService? soundFx,
   })  : callBridge = callBridge ?? NativeCallBridge(),
         screenShareBridge = screenShareBridge ?? ScreenShareServiceBridge(),
         audioRoutes = audioRoutes ?? AudioRouteController(),
         pushDoorbell = pushDoorbell ?? PushDoorbellService(),
         homeWidget = homeWidget ?? LdrHomeWidgetBridge(),
         updater = updater ?? AppUpdater(),
-        windowsDesktop = windowsDesktop ?? WindowsDesktopBridge() {
+        windowsDesktop = windowsDesktop ?? WindowsDesktopBridge(),
+        pip = pip ?? PipBridge(),
+        soundFx = soundFx ?? SoundFxService() {
     callServicePort = NativeCallForegroundServicePort(this.callBridge);
     screenShareServicePort = NativeScreenShareServicePort(this.screenShareBridge);
     audioRoutePort = NativeAudioRoutePort(this.audioRoutes);
@@ -46,6 +54,8 @@ class PlatformServices {
   final LdrHomeWidgetBridge homeWidget;
   final AppUpdater updater;
   final WindowsDesktopBridge windowsDesktop;
+  final PipBridge pip;
+  final SoundFxService soundFx;
 
   late final NativeCallForegroundServicePort callServicePort;
   late final NativeScreenShareServicePort screenShareServicePort;
@@ -69,5 +79,7 @@ class PlatformServices {
     pushDoorbell.dispose();
     updater.dispose();
     windowsDesktop.dispose();
+    pip.dispose();
+    soundFx.dispose();
   }
 }

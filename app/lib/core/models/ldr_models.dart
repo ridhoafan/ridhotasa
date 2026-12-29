@@ -113,6 +113,69 @@ class WidgetSnapshotResponse {
       };
 }
 
+class LocketHistoryItem {
+  const LocketHistoryItem({
+    required this.id,
+    required this.mediaId,
+    required this.url,
+    this.thumbUrl,
+    required this.caption,
+    required this.senderId,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String mediaId;
+  final String url;
+  final String? thumbUrl;
+  final String caption;
+  final int senderId;
+  final int createdAt;
+
+  factory LocketHistoryItem.fromJson(Map<String, dynamic> json) {
+    final mediaId = (json['media_id'] as String?) ?? '';
+    return LocketHistoryItem(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      mediaId: mediaId,
+      url: (json['url'] as String?) ??
+          (mediaId.isNotEmpty ? '/api/media/$mediaId' : ''),
+      thumbUrl: (json['thumb_url'] as String?) ??
+          (mediaId.isNotEmpty ? '/api/media/$mediaId/thumb' : null),
+      caption: (json['caption'] as String?) ?? '',
+      senderId: (json['sender_id'] as num?)?.toInt() ?? 0,
+      createdAt: (json['created_at'] as num?)?.toInt() ??
+          (json['sent_at'] as num?)?.toInt() ??
+          0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'media_id': mediaId,
+        'url': url,
+        'thumb_url': thumbUrl,
+        'caption': caption,
+        'sender_id': senderId,
+        'created_at': createdAt,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LocketHistoryItem &&
+          id == other.id &&
+          mediaId == other.mediaId &&
+          url == other.url &&
+          thumbUrl == other.thumbUrl &&
+          caption == other.caption &&
+          senderId == other.senderId &&
+          createdAt == other.createdAt;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, mediaId, url, thumbUrl, caption, senderId, createdAt);
+}
+
 class NudgePayload {
   const NudgePayload({
     required this.id,

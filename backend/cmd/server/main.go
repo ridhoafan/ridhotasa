@@ -291,6 +291,16 @@ func runServer(cfg ServerConfig, logger *slog.Logger) error {
 					})
 				}()
 			},
+			OnCallLogCreate: func(ctx context.Context, callerID int, body string) (int64, any, error) {
+				msg, err := store.CreateSystemMessage(ctx, "obrolan", int64(callerID), body)
+				if err != nil {
+					return 0, nil, err
+				}
+				return msg.ID, msg, nil
+			},
+			OnCallLogUpdate: func(ctx context.Context, messageID int64, body string) (any, error) {
+				return store.UpdateSystemMessageBody(ctx, messageID, body)
+			},
 		},
 	})
 

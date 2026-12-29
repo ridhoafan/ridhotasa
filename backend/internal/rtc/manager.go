@@ -229,7 +229,6 @@ func (m *Manager) JoinRoom(userID int, deviceID string, req JoinRoomRequest) (Ro
 	}
 	if req.SleepMode {
 		preset = AudioPresetWhisper
-		req.CamOn = false
 	}
 
 	joinedAt := nowMs
@@ -313,7 +312,6 @@ func (m *Manager) UpdateMediaState(userID int, deviceID string, req MediaStateRe
 	if req.SleepMode != nil {
 		p.SleepMode = *req.SleepMode
 		if p.SleepMode {
-			p.CamOn = false
 			p.AudioPreset = AudioPresetWhisper
 		}
 	}

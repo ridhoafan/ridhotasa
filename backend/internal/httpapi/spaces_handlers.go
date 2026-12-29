@@ -177,6 +177,137 @@ func (s *Server) handleSendLocket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snap)
 }
 
+func (s *Server) handleListLocketHistory(w http.ResponseWriter, r *http.Request) {
+	var beforeID int64
+	if raw := r.URL.Query().Get("before_id"); raw != "" {
+		beforeID, _ = strconv.ParseInt(raw, 10, 64)
+	}
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	items, err := s.store.ListLocketHistory(r.Context(), beforeID, limit)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// --- Memory Albums & Memories (v1.1.0) ---
+
+func (s *Server) handleListMemoryAlbums(w http.ResponseWriter, r *http.Request) {
+	albums, err := s.store.ListMemoryAlbums(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"albums": albums})
+}
+
+func (s *Server) handleCreateMemoryAlbum(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFromCtx(r.Context())
+	var req struct {
+		Title        string  `json:"title"`
+		CoverMediaID *string `json:"cover_media_id"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
+		return
+	}
+	album, err := s.store.CreateMemoryAlbum(r.Context(), req.Title, req.CoverMediaID, claims.UserID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	s.broadcast("space.updated", map[string]any{"entity": "memory_album", "action": "created", "album": album})
+	writeJSON(w, http.StatusCreated, album)
+}
+
+func (s *Server) handleUpdateMemoryAlbum(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "ID album tidak valid")
+		return
+	}
+	var req struct {
+		Title        *string `json:"title"`
+		CoverMediaID *string `json:"cover_media_id"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
+		return
+	}
+	album, err := s.store.UpdateMemoryAlbum(r.Context(), id, req.Title, req.CoverMediaID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	s.broadcast("space.updated", map[string]any{"entity": "memory_album", "action": "updated", "album": album})
+	writeJSON(w, http.StatusOK, album)
+}
+
+func (s *Server) handleDeleteMemoryAlbum(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "ID album tidak valid")
+		return
+	}
+	if err := s.store.DeleteMemoryAlbum(r.Context(), id); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	s.broadcast("space.updated", map[string]any{"entity": "memory_album", "action": "deleted", "id": id})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListMemories(w http.ResponseWriter, r *http.Request) {
+	var albumID *int64
+	if raw := strings.TrimSpace(r.URL.Query().Get("album_id")); raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 0 {
+			albumID = &n
+		}
+	}
+	sortOrder := r.URL.Query().Get("sort")
+	limit := 100
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	msgs, err := s.store.ListMemories(r.Context(), albumID, sortOrder, limit)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+}
+
+func (s *Server) handleSetMessageAlbum(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "ID pesan tidak valid")
+		return
+	}
+	var req struct {
+		AlbumID *int64 `json:"album_id"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
+		return
+	}
+	msg, err := s.store.SetMessageAlbum(r.Context(), id, req.AlbumID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	s.broadcast("chat.message_updated", msg)
+	s.broadcast("space.updated", map[string]any{"entity": "memory_album", "action": "updated"})
+	writeJSON(w, http.StatusOK, msg)
+}
+
 func (s *Server) handleSendNudge(w http.ResponseWriter, r *http.Request) {
 	claims := claimsFromCtx(r.Context())
 	if !s.nudgeLimiter.Allow(fmt.Sprintf("nudge:%d", claims.UserID)) {

@@ -14,7 +14,7 @@
         android:layout_width="96dp"
         android:layout_height="match_parent"
         android:background="@drawable/widget_photo_bg"
-        android:clipToOutline="true">
+        android:padding="2dp">
 
         <ImageView
             android:id="@+id/widget_locket_image"

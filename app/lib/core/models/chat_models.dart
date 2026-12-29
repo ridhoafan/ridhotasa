@@ -240,6 +240,7 @@ class Message {
     required this.channelId,
     required this.senderId,
     this.replyToId,
+    this.albumId,
     required this.kind,
     required this.body,
     this.media,
@@ -253,6 +254,7 @@ class Message {
   final String channelId;
   final int senderId;
   final int? replyToId;
+  final int? albumId;
   final String kind;
   final String body;
   final MediaAttachment? media;
@@ -268,6 +270,7 @@ class Message {
       channelId: json['channel_id'] as String,
       senderId: (json['sender_id'] as num).toInt(),
       replyToId: (json['reply_to_id'] as num?)?.toInt(),
+      albumId: (json['album_id'] as num?)?.toInt(),
       kind: (json['kind'] as String?) ?? 'text',
       body: (json['body'] as String?) ?? '',
       media: mediaJson is Map<String, dynamic>
@@ -287,6 +290,7 @@ class Message {
         'channel_id': channelId,
         'sender_id': senderId,
         'reply_to_id': replyToId,
+        if (albumId != null) 'album_id': albumId,
         'kind': kind,
         'body': body,
         'media': media?.toJson(),
@@ -301,12 +305,16 @@ class Message {
     bool? isPinned,
     List<ReactionSummary>? reactions,
     int? editedAt,
+    Object? albumId = _msgSentinel,
   }) {
     return Message(
       id: id,
       channelId: channelId,
       senderId: senderId,
       replyToId: replyToId,
+      albumId: identical(albumId, _msgSentinel)
+          ? this.albumId
+          : albumId as int?,
       kind: kind,
       body: body ?? this.body,
       media: media,
@@ -316,6 +324,115 @@ class Message {
       editedAt: editedAt ?? this.editedAt,
     );
   }
+}
+
+const Object _msgSentinel = Object();
+
+class MemoryAlbum {
+  const MemoryAlbum({
+    required this.id,
+    required this.title,
+    this.coverMediaId,
+    this.coverUrl,
+    this.coverThumbUrl,
+    this.itemCount = 0,
+    required this.createdBy,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final int id;
+  final String title;
+  final String? coverMediaId;
+  final String? coverUrl;
+  final String? coverThumbUrl;
+  final int itemCount;
+  final int createdBy;
+  final int createdAt;
+  final int updatedAt;
+
+  factory MemoryAlbum.fromJson(Map<String, dynamic> json) {
+    final coverMediaId = json['cover_media_id'] as String?;
+    return MemoryAlbum(
+      id: (json['id'] as num).toInt(),
+      title: (json['title'] as String?) ?? '',
+      coverMediaId: coverMediaId,
+      coverUrl: (json['cover_url'] as String?) ??
+          (coverMediaId != null && coverMediaId.isNotEmpty
+              ? '/api/media/$coverMediaId'
+              : null),
+      coverThumbUrl: (json['cover_thumb_url'] as String?) ??
+          (coverMediaId != null && coverMediaId.isNotEmpty
+              ? '/api/media/$coverMediaId/thumb'
+              : null),
+      itemCount: (json['item_count'] as num?)?.toInt() ?? 0,
+      createdBy: (json['created_by'] as num?)?.toInt() ?? 0,
+      createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
+      updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'cover_media_id': coverMediaId,
+        if (coverUrl != null) 'cover_url': coverUrl,
+        if (coverThumbUrl != null) 'cover_thumb_url': coverThumbUrl,
+        'item_count': itemCount,
+        'created_by': createdBy,
+        'created_at': createdAt,
+        'updated_at': updatedAt,
+      };
+
+  MemoryAlbum copyWith({
+    String? title,
+    Object? coverMediaId = _msgSentinel,
+    Object? coverUrl = _msgSentinel,
+    Object? coverThumbUrl = _msgSentinel,
+    int? itemCount,
+    int? updatedAt,
+  }) {
+    return MemoryAlbum(
+      id: id,
+      title: title ?? this.title,
+      coverMediaId: identical(coverMediaId, _msgSentinel)
+          ? this.coverMediaId
+          : coverMediaId as String?,
+      coverUrl: identical(coverUrl, _msgSentinel)
+          ? this.coverUrl
+          : coverUrl as String?,
+      coverThumbUrl: identical(coverThumbUrl, _msgSentinel)
+          ? this.coverThumbUrl
+          : coverThumbUrl as String?,
+      itemCount: itemCount ?? this.itemCount,
+      createdBy: createdBy,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MemoryAlbum &&
+          id == other.id &&
+          title == other.title &&
+          coverMediaId == other.coverMediaId &&
+          itemCount == other.itemCount &&
+          createdBy == other.createdBy &&
+          createdAt == other.createdAt &&
+          updatedAt == other.updatedAt;
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        title,
+        coverMediaId,
+        itemCount,
+        createdBy,
+        createdAt,
+        updatedAt,
+      );
 }
 
 class WatchlistItem {

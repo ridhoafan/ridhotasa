@@ -41,15 +41,14 @@ func TestRoomReconnectGraceAndNeverAutoKickPartner(t *testing.T) {
 		t.Fatalf("expected displacement of dev_1a, got displaced=%q snap=%+v", displaced, snap)
 	}
 
-	// User 2 joins.
-	snap, _ = mgr.JoinRoom(2, "dev_2a", rtc.JoinRoomRequest{CallMode: "voice", SleepMode: true})
+	// User 2 joins in Sleep Video Call mode (v1.1.0: camera stays live while whisper preset applies).
+	snap, _ = mgr.JoinRoom(2, "dev_2a", rtc.JoinRoomRequest{CallMode: "video", CamOn: true, SleepMode: true})
 	if len(snap.Participants) != 2 {
 		t.Fatalf("expected 2 participants, got %d", len(snap.Participants))
 	}
-	// SleepMode forces whisper preset and cam off.
 	for _, p := range snap.Participants {
-		if p.UserID == 2 && (!p.SleepMode || p.AudioPreset != rtc.AudioPresetWhisper || p.CamOn) {
-			t.Fatalf("sleep mode invariant violated: %+v", p)
+		if p.UserID == 2 && (!p.SleepMode || p.AudioPreset != rtc.AudioPresetWhisper || !p.CamOn) {
+			t.Fatalf("sleep video call invariant violated: %+v", p)
 		}
 	}
 

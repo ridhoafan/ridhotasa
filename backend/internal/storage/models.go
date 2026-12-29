@@ -168,10 +168,34 @@ type Message struct {
 	Kind      string            `json:"kind"`
 	Body      string            `json:"body"`
 	Media     *MediaAttachment  `json:"media"`
+	AlbumID   *int64            `json:"album_id,omitempty"`
 	IsPinned  bool              `json:"is_pinned"`
 	Reactions []ReactionSummary `json:"reactions"`
 	CreatedAt int64             `json:"created_at"`
 	EditedAt  *int64            `json:"edited_at"`
+}
+
+// MemoryAlbum represents a curated photo/moment album in # memori.
+type MemoryAlbum struct {
+	ID           int64   `json:"id"`
+	Title        string  `json:"title"`
+	CoverMediaID *string `json:"cover_media_id"`
+	CoverURL     *string `json:"cover_url"`
+	ItemCount    int     `json:"item_count"`
+	CreatedBy    int64   `json:"created_by"`
+	CreatedAt    int64   `json:"created_at"`
+	UpdatedAt    int64   `json:"updated_at"`
+}
+
+// LocketHistoryItem represents a past or current Locket photo sent to the partner's widget.
+type LocketHistoryItem struct {
+	ID        int64   `json:"id"`
+	MediaID   string  `json:"media_id"`
+	URL       string  `json:"url"`
+	ThumbURL  *string `json:"thumb_url"`
+	Caption   string  `json:"caption"`
+	SenderID  int64   `json:"sender_id"`
+	CreatedAt int64   `json:"created_at"`
 }
 
 // WatchlistItem matches contracts/openapi.yaml#/components/schemas/WatchlistItem.

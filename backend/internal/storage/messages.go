@@ -17,12 +17,18 @@ type CreateMessageInput struct {
 	Kind      string
 	Body      string
 	MediaID   *string
+	AlbumID   *int64
 }
 
 // CreateMessage inserts a message and returns the hydrated Message object.
 func (s *Store) CreateMessage(ctx context.Context, in CreateMessageInput) (Message, error) {
 	if _, err := s.GetChannel(ctx, in.ChannelID); err != nil {
 		return Message{}, err
+	}
+	if in.AlbumID != nil {
+		if _, err := s.GetMemoryAlbum(ctx, *in.AlbumID); err != nil {
+			return Message{}, err
+		}
 	}
 	if in.Kind == "" {
 		if in.MediaID != nil && *in.MediaID != "" {
@@ -42,9 +48,9 @@ func (s *Store) CreateMessage(ctx context.Context, in CreateMessageInput) (Messa
 
 	now := nowMs()
 	res, err := s.writeDB.ExecContext(ctx, `
-		INSERT INTO messages (channel_id, sender_id, reply_to_id, kind, body, media_id, is_pinned, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, 0, ?)
-	`, in.ChannelID, in.SenderID, in.ReplyToID, in.Kind, in.Body, in.MediaID, now)
+		INSERT INTO messages (channel_id, sender_id, reply_to_id, kind, body, media_id, album_id, is_pinned, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+	`, in.ChannelID, in.SenderID, in.ReplyToID, in.Kind, in.Body, in.MediaID, in.AlbumID, now)
 	if err != nil {
 		return Message{}, err
 	}
@@ -56,11 +62,48 @@ func (s *Store) CreateMessage(ctx context.Context, in CreateMessageInput) (Messa
 	return s.GetMessageByID(ctx, id)
 }
 
+// CreateSystemMessage creates a system message (e.g. Discord-style call log) in a channel.
+func (s *Store) CreateSystemMessage(ctx context.Context, channelID string, senderID int64, body string) (*Message, error) {
+	msg, err := s.CreateMessage(ctx, CreateMessageInput{
+		ChannelID: channelID,
+		SenderID:  senderID,
+		Kind:      "system",
+		Body:      body,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+// UpdateSystemMessageBody updates a system message body in-place (e.g. active call -> call ended/missed).
+func (s *Store) UpdateSystemMessageBody(ctx context.Context, msgID int64, body string) (*Message, error) {
+	if strings.TrimSpace(body) == "" {
+		return nil, fmt.Errorf("%w: body cannot be empty", ErrInvalidInput)
+	}
+	res, err := s.writeDB.ExecContext(ctx, `
+		UPDATE messages SET body = ?, edited_at = ?
+		WHERE id = ? AND kind = 'system' AND deleted_at IS NULL
+	`, body, nowMs(), msgID)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	msg, err := s.GetMessageByID(ctx, msgID)
+	if err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
 // GetMessageByID returns a single non-deleted message hydrated with media & reactions.
 func (s *Store) GetMessageByID(ctx context.Context, id int64) (Message, error) {
 	msgs, err := s.queryMessages(ctx, `
 		SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-		       m.media_id, m.is_pinned, m.created_at, m.edited_at,
+		       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
 		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
 		FROM messages m
 		LEFT JOIN media_files f ON f.id = m.media_id
@@ -83,7 +126,7 @@ func (s *Store) ListMessages(ctx context.Context, channelID string, beforeID int
 	if beforeID > 0 {
 		return s.queryMessages(ctx, `
 			SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-			       m.media_id, m.is_pinned, m.created_at, m.edited_at,
+			       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
 			       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
 			FROM messages m
 			LEFT JOIN media_files f ON f.id = m.media_id
@@ -94,7 +137,7 @@ func (s *Store) ListMessages(ctx context.Context, channelID string, beforeID int
 	}
 	return s.queryMessages(ctx, `
 		SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-		       m.media_id, m.is_pinned, m.created_at, m.edited_at,
+		       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
 		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
 		FROM messages m
 		LEFT JOIN media_files f ON f.id = m.media_id
@@ -102,6 +145,55 @@ func (s *Store) ListMessages(ctx context.Context, channelID string, beforeID int
 		ORDER BY m.id DESC
 		LIMIT ?
 	`, channelID, limit)
+}
+
+// ListMemories returns messages belonging to # memori (or a specific album), sorted newest or oldest.
+func (s *Store) ListMemories(ctx context.Context, albumID *int64, sortOrder string, limit int) ([]Message, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	orderDir := "DESC"
+	if strings.EqualFold(strings.TrimSpace(sortOrder), "oldest") {
+		orderDir = "ASC"
+	}
+	if albumID != nil && *albumID > 0 {
+		return s.queryMessages(ctx, `
+			SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
+			       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
+			       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
+			FROM messages m
+			LEFT JOIN media_files f ON f.id = m.media_id
+			WHERE m.album_id = ? AND m.deleted_at IS NULL
+			ORDER BY m.id `+orderDir+`
+			LIMIT ?
+		`, *albumID, limit)
+	}
+	return s.queryMessages(ctx, `
+		SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
+		       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
+		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
+		FROM messages m
+		LEFT JOIN media_files f ON f.id = m.media_id
+		WHERE (m.channel_id = 'memori' OR m.album_id IS NOT NULL) AND m.deleted_at IS NULL
+		ORDER BY m.id `+orderDir+`
+		LIMIT ?
+	`, limit)
+}
+
+// SetMessageAlbum assigns or clears a message's memory album_id.
+func (s *Store) SetMessageAlbum(ctx context.Context, msgID int64, albumID *int64) (Message, error) {
+	if _, err := s.GetMessageByID(ctx, msgID); err != nil {
+		return Message{}, err
+	}
+	if albumID != nil {
+		if _, err := s.GetMemoryAlbum(ctx, *albumID); err != nil {
+			return Message{}, err
+		}
+	}
+	if _, err := s.writeDB.ExecContext(ctx, `UPDATE messages SET album_id = ? WHERE id = ? AND deleted_at IS NULL`, albumID, msgID); err != nil {
+		return Message{}, err
+	}
+	return s.GetMessageByID(ctx, msgID)
 }
 
 func (s *Store) queryMessages(ctx context.Context, query string, args ...any) ([]Message, error) {
@@ -115,7 +207,7 @@ func (s *Store) queryMessages(ctx context.Context, query string, args ...any) ([
 	ids := make([]int64, 0)
 	for rows.Next() {
 		var m Message
-		var replyTo, editedAt sql.NullInt64
+		var replyTo, albumID, editedAt sql.NullInt64
 		var mediaID, fID, fThumb, fMime, fOrigName sql.NullString
 		var fSize, fDur sql.NullInt64
 		var fWidth, fHeight sql.NullInt64
@@ -123,7 +215,7 @@ func (s *Store) queryMessages(ctx context.Context, query string, args ...any) ([
 
 		if err := rows.Scan(
 			&m.ID, &m.ChannelID, &m.SenderID, &replyTo, &m.Kind, &m.Body,
-			&mediaID, &isPinned, &m.CreatedAt, &editedAt,
+			&mediaID, &albumID, &isPinned, &m.CreatedAt, &editedAt,
 			&fID, &fThumb, &fMime, &fSize, &fOrigName, &fWidth, &fHeight, &fDur,
 		); err != nil {
 			return nil, err
@@ -131,6 +223,10 @@ func (s *Store) queryMessages(ctx context.Context, query string, args ...any) ([
 		if replyTo.Valid {
 			v := replyTo.Int64
 			m.ReplyToID = &v
+		}
+		if albumID.Valid {
+			v := albumID.Int64
+			m.AlbumID = &v
 		}
 		if editedAt.Valid {
 			v := editedAt.Int64

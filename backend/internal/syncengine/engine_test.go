@@ -107,14 +107,14 @@ func TestSyncEngine_BufferingTimeoutAndDisconnectRecovery(t *testing.T) {
 		BufferTimeout: 15 * time.Second,
 	})
 
-	st, err := eng.Load(1, syncengine.LoadCmd{SourceType: syncengine.SourceYouTube, MediaID: "dQw4w9WgXcQ", Title: "YT"})
+	st, err := eng.Load(1, syncengine.LoadCmd{SourceType: syncengine.SourceLocalFile, MediaID: "movie.mkv", Title: "Local Movie"})
 	if err != nil {
-		t.Fatalf("Load youtube: %v", err)
+		t.Fatalf("Load local_file: %v", err)
 	}
 	sid := st.SessionID
 	eng.Play(1, syncengine.PlayCmd{SessionID: sid})
 
-	// User 2 starts buffering -> state becomes buffering.
+	// User 2 starts buffering on local_file -> state becomes buffering.
 	st, ok := eng.Buffer(2, syncengine.BufferCmd{SessionID: sid, Buffering: true})
 	if !ok || st.State != syncengine.StateBuffering || len(st.BufferingUserIDs) != 1 {
 		t.Fatalf("Buffer(true) failed: %+v", st)
@@ -134,5 +134,27 @@ func TestSyncEngine_BufferingTimeoutAndDisconnectRecovery(t *testing.T) {
 	st, changed := eng.OnUserDisconnected(2)
 	if !changed || st.State != syncengine.StatePlaying {
 		t.Fatalf("OnUserDisconnected did not unblock buffering: changed=%v st=%+v", changed, st)
+	}
+}
+
+func TestSyncEngine_V110_YouTubeBriefBufferDoesNotForcePause(t *testing.T) {
+	eng := syncengine.New()
+	st, err := eng.Load(1, syncengine.LoadCmd{SourceType: syncengine.SourceYouTube, MediaID: "dQw4w9WgXcQ", Title: "YT"})
+	if err != nil {
+		t.Fatalf("Load youtube: %v", err)
+	}
+	sid := st.SessionID
+	st, _ = eng.Play(1, syncengine.PlayCmd{SessionID: sid})
+	if st.State != syncengine.StatePlaying {
+		t.Fatalf("expected playing, got %s", st.State)
+	}
+
+	// Brief YouTube micro-buffer (ForcePause=false) must NOT force-pause the whole session.
+	st, broadcast := eng.Buffer(2, syncengine.BufferCmd{SessionID: sid, Buffering: true})
+	if broadcast {
+		t.Fatalf("expected YouTube brief buffer to suppress broadcast")
+	}
+	if st.State != syncengine.StatePlaying {
+		t.Fatalf("expected YouTube to stay playing during brief buffer, got %s", st.State)
 	}
 }

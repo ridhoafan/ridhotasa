@@ -7,6 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
 
+/// Default production server URL (overridable via `--dart-define=DEFAULT_SERVER_URL=...`).
+const String kDefaultServerUrl = String.fromEnvironment(
+  'DEFAULT_SERVER_URL',
+  defaultValue: 'https://ridhotasa.afandev.web.id',
+);
+
 class StoredSession {
   const StoredSession({
     required this.serverUrl,
@@ -65,7 +71,7 @@ class SessionStore {
     return _prefs ??= await SharedPreferences.getInstance();
   }
 
-  Future<String> loadServerUrl({String fallback = 'http://127.0.0.1:8080'}) async {
+  Future<String> loadServerUrl({String fallback = kDefaultServerUrl}) async {
     final prefs = await _ensurePrefs();
     return prefs.getString(_kServerUrl) ?? fallback;
   }
@@ -91,7 +97,7 @@ class SessionStore {
     }
     try {
       return StoredSession(
-        serverUrl: prefs.getString(_kServerUrl) ?? 'http://127.0.0.1:8080',
+        serverUrl: prefs.getString(_kServerUrl) ?? kDefaultServerUrl,
         accessToken: accessToken,
         refreshToken: refreshToken,
         expiresAt: prefs.getInt(_kExpiresAt) ?? 0,

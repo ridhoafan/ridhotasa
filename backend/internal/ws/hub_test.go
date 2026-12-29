@@ -212,3 +212,97 @@ func TestHub_AuthSnapshotClockPerfectNegotiationAndWatchSync(t *testing.T) {
 		t.Fatalf("unexpected sync.state: %+v", st)
 	}
 }
+
+func TestHub_V110_DiscordStyleCallLogLifecycle(t *testing.T) {
+	rtcMgr := rtc.NewManager(nil)
+	defer rtcMgr.Close()
+
+	var createdBody, updatedBody string
+	auth := &stubAuth{
+		tokens: map[string]ws.AuthIdentity{
+			"tok_u1": {UserID: 1, DeviceID: "dev_u1"},
+			"tok_u2": {UserID: 2, DeviceID: "dev_u2"},
+		},
+	}
+
+	hub := ws.NewHub(ws.HubConfig{
+		Auth:            auth,
+		RTC:             rtcMgr,
+		Sync:            syncengine.New(),
+		SkipOriginCheck: true,
+		Hooks: ws.Hooks{
+			GetUserProfiles: func(_ context.Context, userID int) (ws.UserProfile, ws.UserProfile, error) {
+				u1 := ws.UserProfile{ID: 1, Username: "ridho", DisplayName: "Ridho", Role: "admin", StatusPreset: "online", IsOnline: true}
+				u2 := ws.UserProfile{ID: 2, Username: "tasa", DisplayName: "Tasa", Role: "partner", StatusPreset: "online", IsOnline: true}
+				if userID == 1 {
+					return u1, u2, nil
+				}
+				return u2, u1, nil
+			},
+			OnCallLogCreate: func(_ context.Context, callerID int, body string) (int64, any, error) {
+				createdBody = body
+				return 99, map[string]any{"id": 99, "channel_id": "obrolan", "sender_id": callerID, "kind": "system", "body": body}, nil
+			},
+			OnCallLogUpdate: func(_ context.Context, messageID int64, body string) (any, error) {
+				updatedBody = body
+				return map[string]any{"id": messageID, "channel_id": "obrolan", "kind": "system", "body": body}, nil
+			},
+		},
+	})
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		hub.Shutdown(ctx)
+	}()
+
+	srv := httptest.NewServer(http.HandlerFunc(hub.ServeHTTP))
+	defer srv.Close()
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	c1, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer tok_u1"}},
+	})
+	if err != nil {
+		t.Fatalf("dial u1: %v", err)
+	}
+	defer c1.Close(websocket.StatusNormalClosure, "")
+	_ = waitForType(t, ctx, c1, "state.snapshot")
+
+	c2, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer tok_u2"}},
+	})
+	if err != nil {
+		t.Fatalf("dial u2: %v", err)
+	}
+	defer c2.Close(websocket.StatusNormalClosure, "")
+	_ = waitForType(t, ctx, c2, "state.snapshot")
+
+	// User 1 joins -> creates [CALL_ACTIVE:...] system message broadcast as chat.message_created.
+	sendEnv(t, ctx, c1, "room.join", rtc.JoinRoomRequest{CallMode: "voice"})
+	createdEnv := waitForType(t, ctx, c2, "chat.message_created")
+	if !strings.Contains(string(createdEnv.Payload), "[CALL_ACTIVE:") || !strings.Contains(createdBody, "[CALL_ACTIVE:") {
+		t.Fatalf("expected [CALL_ACTIVE:...] in chat.message_created, got %s", string(createdEnv.Payload))
+	}
+
+	// User 2 joins (marks answered), wait until room.state confirms 2 participants, then both leave -> [CALL_ENDED:...].
+	sendEnv(t, ctx, c2, "room.join", rtc.JoinRoomRequest{CallMode: "voice"})
+	for {
+		env := waitForType(t, ctx, c1, "room.state")
+		var rs rtc.RoomState
+		_ = json.Unmarshal(env.Payload, &rs)
+		if len(rs.Participants) == 2 {
+			break
+		}
+	}
+
+	sendEnv(t, ctx, c1, "room.leave", rtc.LeaveRoomRequest{Reason: "user_left"})
+	sendEnv(t, ctx, c2, "room.leave", rtc.LeaveRoomRequest{Reason: "user_left"})
+
+	updatedEnv := waitForType(t, ctx, c1, "chat.message_updated")
+	if !strings.Contains(string(updatedEnv.Payload), "[CALL_ENDED:") || !strings.Contains(updatedBody, "[CALL_ENDED:") {
+		t.Fatalf("expected [CALL_ENDED:...] in chat.message_updated, got %s", string(updatedEnv.Payload))
+	}
+}

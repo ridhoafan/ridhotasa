@@ -1,7 +1,7 @@
 name: ridhotasa
 description: "ridhotasa — Ruang teduh pribadi buat berdua (ngobrol, nobar, sampai ketiduran)."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.7.0
@@ -47,6 +47,9 @@ dependencies:
   google_fonts: ^6.2.1
   intl: ^0.20.2
 
+  # Warm Sound Effects (Discord-like cozy chimes & ringing)
+  audioplayers: ">=6.1.0 <6.5.0"
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -54,3 +57,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/sounds/

@@ -91,7 +91,16 @@ class WatchSyncEngine {
   static const int softDriftReleaseMs = 80;
   static const int softDriftMaxMs = 1200;
   static const int hardSeekThresholdMs = 1500;
-  static const int youtubeSeekThresholdMs = 800;
+
+  /// YouTube IFrame anti-reload-loop guardrails (v1.1.0):
+  /// - Wide 2.2s deadband so normal YouTube HLS chunk jitter never seeks.
+  /// - Auto-seek only after 2 consecutive samples >3.0s drift, with 15s
+  ///   minimum cooldown, never while buffering, and never within 6s of play start.
+  static const int youtubeDriftDeadbandMs = 2200;
+  static const int youtubeHardSeekThresholdMs = 3000;
+  static const Duration youtubeSeekCooldown = Duration(seconds: 15);
+  static const Duration youtubePlayGracePeriod = Duration(seconds: 6);
+  static const Duration microBufferSuppressDuration = Duration(seconds: 3);
 
   final WsClient _ws;
   final DualAudioMixer _audioMixer;
@@ -102,12 +111,16 @@ class WatchSyncEngine {
   StreamSubscription<WsEnvelope>? _wsSub;
   WatchSyncPlayerAdapter? _adapter;
   Timer? _driftTimer;
+  Timer? _microBufferTimer;
 
   int _opSeq = 0;
   int _lastAppliedVersion = -1;
   bool _isApplyingRemote = false;
   DateTime _suppressLocalEmitUntil = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastYouTubeHardSeekAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastPlayStartedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  int _youtubeHighDriftStreak = 0;
+  bool _bufferReportedToServer = false;
   bool _isNudging = false;
   bool _disposed = false;
 
@@ -167,11 +180,38 @@ class WatchSyncEngine {
     adapter.onBufferingChanged = (buffering, posMs) {
       final session = state.value.remoteState;
       if (!session.active) return;
-      _ws.sendSyncBuffer(
-        sessionId: session.sessionId,
-        buffering: buffering,
-        positionMs: posMs,
-      );
+      if (buffering) {
+        // Suppress emitting sync.buffer(true) for short <3s micro-buffers
+        // so YouTube chunk fetches never trigger pause/buffer ping-pong.
+        _microBufferTimer?.cancel();
+        _microBufferTimer = Timer(microBufferSuppressDuration, () {
+          if (_disposed) return;
+          final currentAdapter = _adapter;
+          final currentSession = state.value.remoteState;
+          if (currentAdapter == null ||
+              !currentSession.active ||
+              !currentAdapter.playback.value.isBuffering) {
+            return;
+          }
+          _bufferReportedToServer = true;
+          _ws.sendSyncBuffer(
+            sessionId: currentSession.sessionId,
+            buffering: true,
+            positionMs: currentAdapter.playback.value.positionMs,
+          );
+        });
+      } else {
+        _microBufferTimer?.cancel();
+        _microBufferTimer = null;
+        if (_bufferReportedToServer) {
+          _bufferReportedToServer = false;
+          _ws.sendSyncBuffer(
+            sessionId: session.sessionId,
+            buffering: false,
+            positionMs: posMs,
+          );
+        }
+      }
     };
 
     adapter.onDurationKnown = (durMs) {
@@ -338,7 +378,7 @@ class WatchSyncEngine {
 
     if (!supportsContinuousRate) {
       return (
-        shouldHardSeek: absDrift > youtubeSeekThresholdMs,
+        shouldHardSeek: absDrift > youtubeHardSeekThresholdMs,
         targetRate: baseRate,
         isNudging: false,
       );
@@ -369,8 +409,25 @@ class WatchSyncEngine {
     return (shouldHardSeek: false, targetRate: baseRate, isNudging: false);
   }
 
+  /// Pure YouTube anti-seek-loop guard exposed for deterministic unit tests.
+  static bool shouldYouTubeAutoSeek({
+    required int driftMs,
+    required int consecutiveHighDriftSamples,
+    required bool isBuffering,
+    required Duration sincePlayStart,
+    required Duration sinceLastSeek,
+  }) {
+    if (isBuffering) return false;
+    if (sincePlayStart < youtubePlayGracePeriod) return false;
+    if (sinceLastSeek < youtubeSeekCooldown) return false;
+    if (driftMs.abs() <= youtubeHardSeekThresholdMs) return false;
+    return consecutiveHighDriftSamples >= 2;
+  }
+
   Future<void> dispose() async {
     _disposed = true;
+    _microBufferTimer?.cancel();
+    _microBufferTimer = null;
     await _wsSub?.cancel();
     _stopDriftLoop();
     _detachCurrentAdapterCallbacks();
@@ -438,15 +495,28 @@ class WatchSyncEngine {
           incoming.projectedPositionMs(serverNow) + state.value.manualOffsetMs;
       final localPos = adapter.playback.value.positionMs;
       final drift = localPos - expectedPos;
+      final wasPlaying = adapter.playback.value.isPlaying;
+      final isBuffering = adapter.playback.value.isBuffering;
 
-      if (drift.abs() > hardSeekThresholdMs ||
-          (!adapter.supportsContinuousRate &&
-              drift.abs() > youtubeSeekThresholdMs) ||
-          !incoming.isPlaying) {
+      final shouldSeek = adapter.supportsContinuousRate
+          ? (drift.abs() > hardSeekThresholdMs || !incoming.isPlaying)
+          : (!isBuffering &&
+              (drift.abs() > youtubeDriftDeadbandMs ||
+                  (!incoming.isPlaying && drift.abs() > 1000)));
+
+      if (shouldSeek) {
         await adapter.seekTo(expectedPos.clamp(0, 86400000));
+        if (!adapter.supportsContinuousRate) {
+          _lastYouTubeHardSeekAt = DateTime.now();
+          _youtubeHighDriftStreak = 0;
+        }
       }
 
       if (incoming.isPlaying) {
+        if (!wasPlaying) {
+          _lastPlayStartedAt = DateTime.now();
+          _youtubeHighDriftStreak = 0;
+        }
         await adapter.setPlaybackRate(incoming.playbackRate);
         await adapter.play();
       } else {
@@ -511,27 +581,52 @@ class WatchSyncEngine {
     final localPos = adapter.playback.value.positionMs;
     final driftMs = localPos - expectedPos;
 
+    if (!adapter.supportsContinuousRate) {
+      // YouTube IFrame anti-seek-loop path:
+      // 2200ms deadband, 2 consecutive samples >3000ms, 15s cooldown, 6s post-play grace.
+      final now = DateTime.now();
+      if (driftMs.abs() > youtubeHardSeekThresholdMs) {
+        _youtubeHighDriftStreak++;
+      } else if (driftMs.abs() <= youtubeDriftDeadbandMs) {
+        _youtubeHighDriftStreak = 0;
+      }
+
+      final canSeek = shouldYouTubeAutoSeek(
+        driftMs: driftMs,
+        consecutiveHighDriftSamples: _youtubeHighDriftStreak,
+        isBuffering: adapter.playback.value.isBuffering,
+        sincePlayStart: now.difference(_lastPlayStartedAt),
+        sinceLastSeek: now.difference(_lastYouTubeHardSeekAt),
+      );
+
+      if (canSeek) {
+        _lastYouTubeHardSeekAt = now;
+        _youtubeHighDriftStreak = 0;
+        await _runSuppressed(() async {
+          await adapter.seekTo((expectedPos + 250).clamp(0, 86400000));
+        });
+      }
+
+      state.value = state.value.copyWith(
+        driftMs: driftMs,
+        appliedRate: remote.playbackRate,
+        isRateNudging: false,
+      );
+      return;
+    }
+
     final decision = computeDriftCorrection(
       driftMs: driftMs,
       baseRate: remote.playbackRate,
-      supportsContinuousRate: adapter.supportsContinuousRate,
+      supportsContinuousRate: true,
       currentlyNudging: _isNudging,
     );
 
     _isNudging = decision.isNudging;
 
     if (decision.shouldHardSeek) {
-      if (!adapter.supportsContinuousRate) {
-        final sinceLast = DateTime.now().difference(_lastYouTubeHardSeekAt);
-        if (sinceLast < const Duration(seconds: 4)) {
-          state.value = state.value.copyWith(driftMs: driftMs);
-          return;
-        }
-        _lastYouTubeHardSeekAt = DateTime.now();
-      }
-      final leadMs = adapter.supportsContinuousRate ? 150 : 250;
       await _runSuppressed(() async {
-        await adapter.seekTo((expectedPos + leadMs).clamp(0, 86400000));
+        await adapter.seekTo((expectedPos + 150).clamp(0, 86400000));
         await adapter.setPlaybackRate(remote.playbackRate);
       });
     } else if ((adapter.playback.value.playbackRate - decision.targetRate)
@@ -602,6 +697,10 @@ class WatchSyncEngine {
 
   void _resetSession() {
     _stopDriftLoop();
+    _microBufferTimer?.cancel();
+    _microBufferTimer = null;
+    _bufferReportedToServer = false;
+    _youtubeHighDriftStreak = 0;
     _lastAppliedVersion = -1;
     _audioMixer.setMediaPlaybackActive(false);
     state.value = const WatchSyncUiState();

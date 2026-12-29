@@ -288,3 +288,100 @@ func TestHTTPAPI_AutoUpdaterPublishLatestDownloadAndRangeSHA256(t *testing.T) {
 		t.Fatalf("range download failed: status=%d part=%q", rangeResp.Code, rangeResp.Body.String())
 	}
 }
+
+func TestHTTPAPI_V110_MemoryAlbumsLocketHistoryAndProfileUpdate(t *testing.T) {
+	env := newTestEnv(t)
+
+	loginResp := env.doJSON(t, http.MethodPost, "/api/auth/login", "", map[string]string{
+		"username": "ridho", "password": "ridho-dev", "device_name": "Win", "platform": "windows",
+	})
+	var adminAuth storage.AuthLoginResponse
+	_ = json.NewDecoder(loginResp.Body).Decode(&adminAuth)
+
+	// 1. Memory Albums CRUD + /api/memories + /api/messages/{id}/album
+	albRes := env.doJSON(t, http.MethodPost, "/api/memories/albums", adminAuth.AccessToken, map[string]string{
+		"title": "Date Night",
+	})
+	if albRes.Code != http.StatusCreated {
+		t.Fatalf("POST /api/memories/albums status=%d body=%s", albRes.Code, albRes.Body.String())
+	}
+	var album storage.MemoryAlbum
+	_ = json.NewDecoder(albRes.Body).Decode(&album)
+
+	msgRes := env.doJSON(t, http.MethodPost, "/api/channels/memori/messages", adminAuth.AccessToken, map[string]any{
+		"kind": "moment", "body": "Momen manis", "album_id": album.ID,
+	})
+	if msgRes.Code != http.StatusCreated {
+		t.Fatalf("POST memori message status=%d body=%s", msgRes.Code, msgRes.Body.String())
+	}
+	var msg storage.Message
+	_ = json.NewDecoder(msgRes.Body).Decode(&msg)
+	if msg.AlbumID == nil || *msg.AlbumID != album.ID {
+		t.Fatalf("expected album_id=%d on created memory message, got %+v", album.ID, msg.AlbumID)
+	}
+
+	memList := env.doJSON(t, http.MethodGet, "/api/memories?sort=oldest&limit=10", adminAuth.AccessToken, nil)
+	if memList.Code != http.StatusOK {
+		t.Fatalf("GET /api/memories status=%d", memList.Code)
+	}
+
+	// Remove from album via PATCH /api/messages/{id}/album
+	unassign := env.doJSON(t, http.MethodPatch, "/api/messages/"+itoa64(msg.ID)+"/album", adminAuth.AccessToken, map[string]any{
+		"album_id": nil,
+	})
+	if unassign.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/messages/{id}/album status=%d body=%s", unassign.Code, unassign.Body.String())
+	}
+
+	// Rename & delete album
+	ren := env.doJSON(t, http.MethodPatch, "/api/memories/albums/"+itoa64(album.ID), adminAuth.AccessToken, map[string]string{
+		"title": "Bandung Trip",
+	})
+	if ren.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/memories/albums/{id} status=%d", ren.Code)
+	}
+	del := env.doJSON(t, http.MethodDelete, "/api/memories/albums/"+itoa64(album.ID), adminAuth.AccessToken, nil)
+	if del.Code != http.StatusNoContent {
+		t.Fatalf("DELETE /api/memories/albums/{id} status=%d", del.Code)
+	}
+
+	// 2. Locket photo + GET /api/ldr/locket/history
+	_ = env.store.CreateMedia(context.Background(), storage.MediaRecord{
+		ID: "med_locket_v110", UploaderID: 1, StoragePath: "media/locket.jpg",
+		OriginalName: "locket.jpg", MimeType: "image/jpeg", SizeBytes: 2048, SHA256: "abc",
+	})
+	locketRes := env.doJSON(t, http.MethodPost, "/api/ldr/locket", adminAuth.AccessToken, map[string]string{
+		"media_id": "med_locket_v110", "caption": "Kopi sore",
+	})
+	if locketRes.Code != http.StatusOK {
+		t.Fatalf("POST /api/ldr/locket status=%d body=%s", locketRes.Code, locketRes.Body.String())
+	}
+	histRes := env.doJSON(t, http.MethodGet, "/api/ldr/locket/history?limit=10", adminAuth.AccessToken, nil)
+	if histRes.Code != http.StatusOK {
+		t.Fatalf("GET /api/ldr/locket/history status=%d", histRes.Code)
+	}
+	var histBody struct {
+		Items []storage.LocketHistoryItem `json:"items"`
+	}
+	_ = json.NewDecoder(histRes.Body).Decode(&histBody)
+	if len(histBody.Items) != 1 || histBody.Items[0].MediaID != "med_locket_v110" {
+		t.Fatalf("unexpected locket history: %+v", histBody.Items)
+	}
+
+	// 3. PATCH /api/me/profile updates display_name & triggers widget_sync push
+	profRes := env.doJSON(t, http.MethodPatch, "/api/me/profile", adminAuth.AccessToken, map[string]string{
+		"display_name": "Ridho Ganteng",
+	})
+	if profRes.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/me/profile status=%d body=%s", profRes.Code, profRes.Body.String())
+	}
+}
+
+func itoa64(v int64) string {
+	return json.Number(bytes.TrimSpace(mustMarshal(v))).String()
+}
+
+func mustMarshal(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}

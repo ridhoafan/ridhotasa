@@ -1,18 +1,25 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models/models.dart';
 import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
+import '../mascots/kopi_mochi_stickers.dart';
 import '../mascots/mascot_widgets.dart';
 import '../widgets/create_channel_dialog.dart';
+import '../widgets/photo_editor_screen.dart';
 
-/// Airy, editorial chat view for `# obrolan` and any custom chat space.
-/// Zero nested cards: messages flow directly on `bgCanvas` with compact
-/// consecutive grouping, inline reactions, pinning, replies, and photo uploads.
+/// Airy, editorial chat view for `# obrolan` and custom chat spaces.
+/// Features:
+/// - Camera + Gallery directly beside composer -> WhatsApp-style [PhotoEditorScreen]
+/// - 12 local Kopi & Mochi Stickers tray
+/// - Zoomable photo viewer + 1-tap "Simpan ke Album Memori"
+/// - Discord-style Live Call Card (`[CALL_ACTIVE:...]`) & Call Log (`[CALL_ENDED:...]`, `[CALL_MISSED:...]`)
 class ChatView extends StatefulWidget {
   const ChatView({
     super.key,
@@ -30,6 +37,8 @@ class ChatView extends StatefulWidget {
     required this.onDeleteMessage,
     required this.onTypingChanged,
     this.onOpenLocket,
+    this.onJoinCallFromCard,
+    this.onSaveMediaToMemories,
     this.compact = false,
   });
 
@@ -47,6 +56,8 @@ class ChatView extends StatefulWidget {
   final Future<void> Function(int messageId) onDeleteMessage;
   final ValueChanged<bool> onTypingChanged;
   final VoidCallback? onOpenLocket;
+  final VoidCallback? onJoinCallFromCard;
+  final Future<void> Function(Message message)? onSaveMediaToMemories;
   final bool compact;
 
   @override
@@ -60,6 +71,7 @@ class _ChatViewState extends State<ChatView> {
   Message? _replyingTo;
   bool _sending = false;
   bool _isTyping = false;
+  bool _showStickerTray = false;
 
   @override
   void dispose() {
@@ -71,6 +83,7 @@ class _ChatViewState extends State<ChatView> {
   Future<void> _send() async {
     final body = _composer.text.trim();
     if (body.isEmpty || _sending) return;
+    HapticFeedback.lightImpact();
     final replyId = _replyingTo?.id;
     _composer.clear();
     setState(() {
@@ -86,16 +99,45 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
-  Future<void> _pickAndSendPhoto() async {
+  Future<void> _sendSticker(KopiMochiStickerSpec spec) async {
+    if (_sending) return;
+    HapticFeedback.lightImpact();
+    setState(() {
+      _sending = true;
+      _showStickerTray = false;
+    });
+    try {
+      await widget.onSendText(encodeStickerBody(spec.id));
+      _scrollToBottom();
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _pickEditAndSendPhoto(ImageSource source) async {
+    if (_sending) return;
+    HapticFeedback.selectionClick();
     try {
       final picked = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
+        source: source,
         maxWidth: 1920,
-        imageQuality: 88,
+        imageQuality: 90,
       );
-      if (picked == null) return;
+      if (picked == null || !mounted) return;
+
+      final edited = await Navigator.of(context).push<PhotoEditorResult>(
+        MaterialPageRoute<PhotoEditorResult>(
+          builder: (_) => PhotoEditorScreen(
+            imageFile: File(picked.path),
+            mode: PhotoEditorMode.chat,
+            captionHint: 'Tulis pesan untuk foto ini...',
+          ),
+        ),
+      );
+      if (edited == null || !mounted) return;
+
       setState(() => _sending = true);
-      await widget.onSendPhoto(File(picked.path));
+      await widget.onSendPhoto(edited.file, caption: edited.caption);
       _scrollToBottom();
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -125,6 +167,7 @@ class _ChatViewState extends State<ChatView> {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
+    final isMobile = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
     final pinnedMessages = widget.messages
         .where((m) => m.isPinned)
@@ -159,13 +202,13 @@ class _ChatViewState extends State<ChatView> {
                   OutlinedButton.icon(
                     onPressed: widget.onOpenLocket,
                     icon: const Icon(Icons.photo_camera_outlined, size: 16),
-                    label: const Text('Locket'),
+                    label: const Text('Jepret Locket'),
                   ),
               ],
             ),
           ),
 
-        // Compact pinned bar (if any pinned message exists)
+        // Compact pinned bar
         if (pinnedMessages.isNotEmpty)
           Container(
             width: double.infinity,
@@ -192,7 +235,7 @@ class _ChatViewState extends State<ChatView> {
             ),
           ),
 
-        // Message stream (directly on bgCanvas, max comfortable reading measure)
+        // Message stream directly on bgCanvas (zero nested cards)
         Expanded(
           child: widget.messages.isEmpty
               ? const CuteEmptyIllustration(
@@ -211,8 +254,19 @@ class _ChatViewState extends State<ChatView> {
                       itemCount: widget.messages.length,
                       itemBuilder: (context, index) {
                         final msg = widget.messages[index];
+
+                        // Discord-style Live Call Card & Call Log system rows
+                        if (msg.kind == 'system' &&
+                            msg.body.startsWith('[CALL_')) {
+                          return _CallLogSystemRow(
+                            message: msg,
+                            onJoinCall: widget.onJoinCallFromCard,
+                          );
+                        }
+
                         final prev = index > 0 ? widget.messages[index - 1] : null;
                         final isGrouped = prev != null &&
+                            prev.kind != 'system' &&
                             prev.senderId == msg.senderId &&
                             (msg.createdAt - prev.createdAt).abs() < 300000 &&
                             msg.replyToId == null;
@@ -238,11 +292,17 @@ class _ChatViewState extends State<ChatView> {
                           resolveMediaUrl: widget.resolveMediaUrl,
                           mediaHeaders: widget.mediaHeaders,
                           onReply: () => setState(() => _replyingTo = msg),
-                          onToggleReaction: (emoji) =>
-                              widget.onToggleReaction(msg.id, emoji),
+                          onToggleReaction: (emoji) {
+                            HapticFeedback.selectionClick();
+                            widget.onToggleReaction(msg.id, emoji);
+                          },
                           onTogglePin: () => widget.onTogglePin(msg.id),
                           onDelete: isSelf
                               ? () => widget.onDeleteMessage(msg.id)
+                              : null,
+                          onSaveToMemories: msg.media != null &&
+                                  widget.onSaveMediaToMemories != null
+                              ? () => widget.onSaveMediaToMemories!(msg)
                               : null,
                         );
                       },
@@ -251,7 +311,7 @@ class _ChatViewState extends State<ChatView> {
                 ),
         ),
 
-        // Partner typing line
+        // Partner typing indicator
         if (widget.partnerTyping)
           Padding(
             padding: EdgeInsets.fromLTRB(s.md, 0, s.md, s.xxs),
@@ -267,7 +327,7 @@ class _ChatViewState extends State<ChatView> {
             ),
           ),
 
-        // Reply banner
+        // Reply bar
         if (_replyingTo != null)
           Container(
             padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.xs),
@@ -296,9 +356,13 @@ class _ChatViewState extends State<ChatView> {
             ),
           ),
 
-        // Warm Composer bar
+        // 12-Sticker Kopi & Mochi Tray
+        if (_showStickerTray)
+          KopiMochiStickerTray(onSelectSticker: _sendSticker),
+
+        // Composer bar (Camera + Gallery + Stickers + Input + Send)
         Container(
-          padding: EdgeInsets.fromLTRB(s.sm, s.xs, s.sm, s.sm),
+          padding: EdgeInsets.fromLTRB(s.xs, s.xs, s.sm, s.sm),
           decoration: BoxDecoration(
             color: c.bgCanvas,
             border: Border(top: BorderSide(color: c.borderHairline)),
@@ -310,10 +374,34 @@ class _ChatViewState extends State<ChatView> {
                 constraints: BoxConstraints(maxWidth: s.chatMaxWidth),
                 child: Row(
                   children: [
+                    if (isMobile)
+                      IconButton(
+                        tooltip: 'Ambil foto kamera',
+                        onPressed: _sending
+                            ? null
+                            : () => _pickEditAndSendPhoto(ImageSource.camera),
+                        icon: const Icon(Icons.camera_alt_outlined),
+                      ),
                     IconButton(
-                      tooltip: 'Kirim foto',
-                      onPressed: _sending ? null : _pickAndSendPhoto,
+                      tooltip: 'Pilih foto galeri',
+                      onPressed: _sending
+                          ? null
+                          : () => _pickEditAndSendPhoto(ImageSource.gallery),
                       icon: const Icon(Icons.photo_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Stiker Kopi & Mochi',
+                      onPressed: () => setState(
+                        () => _showStickerTray = !_showStickerTray,
+                      ),
+                      icon: Icon(
+                        _showStickerTray
+                            ? Icons.keyboard_rounded
+                            : Icons.sentiment_satisfied_alt_outlined,
+                        color: _showStickerTray
+                            ? c.accentPrimary
+                            : c.textSecondary,
+                      ),
                     ),
                     Expanded(
                       child: TextField(
@@ -321,25 +409,15 @@ class _ChatViewState extends State<ChatView> {
                         minLines: 1,
                         maxLines: 4,
                         textInputAction: TextInputAction.send,
+                        onTap: () {
+                          if (_showStickerTray) {
+                            setState(() => _showStickerTray = false);
+                          }
+                        },
                         onChanged: (val) => _setTyping(val.trim().isNotEmpty),
                         onSubmitted: (_) => _send(),
                         decoration: InputDecoration(
-                          hintText: 'Tulis sesuatu di #${widget.channel.name}...',
-                          border: OutlineInputBorder(
-                            borderRadius: s.radiusPill,
-                            borderSide: BorderSide(color: c.borderHairline),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: s.radiusPill,
-                            borderSide: BorderSide(color: c.borderHairline),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: s.radiusPill,
-                            borderSide: BorderSide(
-                              color: c.accentPrimary,
-                              width: 1.5,
-                            ),
-                          ),
+                          hintText: 'Tulis di #${widget.channel.name}...',
                         ),
                       ),
                     ),
@@ -367,6 +445,105 @@ class _ChatViewState extends State<ChatView> {
   }
 }
 
+/// Discord-style Live Call Card (`[CALL_ACTIVE:<epoch>:<caller>]`) and Call Log
+/// (`[CALL_ENDED:<sec>]` / `[CALL_MISSED:<caller>]`) inside `# obrolan`.
+class _CallLogSystemRow extends StatelessWidget {
+  const _CallLogSystemRow({
+    required this.message,
+    this.onJoinCall,
+  });
+
+  final Message message;
+  final VoidCallback? onJoinCall;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final body = message.body.trim();
+    final timeStr = message.createdAt > 0
+        ? DateFormat('HH:mm').format(
+            DateTime.fromMillisecondsSinceEpoch(message.createdAt),
+          )
+        : '';
+
+    final isActive = body.startsWith('[CALL_ACTIVE:');
+    final isMissed = body.startsWith('[CALL_MISSED:');
+
+    String headline = 'Panggilan suara selesai';
+    String subtitle = timeStr;
+    IconData icon = Icons.call_rounded;
+    Color accent = c.statusOnline;
+
+    if (isActive && body.endsWith(']')) {
+      final parts = body.substring(13, body.length - 1).split(':');
+      final caller = parts.length >= 2 ? parts.sublist(1).join(':') : 'Pasangan';
+      headline = '$caller memulai Ruang Berdua';
+      subtitle = 'Sedang berlangsung sekarang';
+      icon = Icons.headphones_rounded;
+      accent = c.statusOnline;
+    } else if (body.startsWith('[CALL_ENDED:') && body.endsWith(']')) {
+      final secs = int.tryParse(body.substring(12, body.length - 1)) ?? 0;
+      final mins = secs ~/ 60;
+      final rem = secs % 60;
+      final dur = mins > 0 ? '${mins}m ${rem}d' : '${rem}d';
+      headline = 'Panggilan selesai ($dur)';
+      subtitle = timeStr;
+      icon = Icons.call_end_rounded;
+      accent = c.textSecondary;
+    } else if (isMissed && body.endsWith(']')) {
+      final caller = body.substring(13, body.length - 1);
+      headline = 'Panggilan tak terjawab dari $caller';
+      subtitle = timeStr;
+      icon = Icons.call_missed_rounded;
+      accent = c.accentPartner;
+    }
+
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: s.xs),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.sm),
+        decoration: BoxDecoration(
+          color: isActive ? c.accentSoft.withValues(alpha: 0.65) : c.bgSurface,
+          borderRadius: s.radiusMd,
+          border: Border.all(
+            color: isActive
+                ? c.statusOnline.withValues(alpha: 0.5)
+                : c.borderHairline,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: accent, size: 20),
+            SizedBox(width: s.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(headline, style: t.labelMd),
+                  if (subtitle.isNotEmpty)
+                    Text(subtitle, style: t.bodySm.copyWith(fontSize: 12)),
+                ],
+              ),
+            ),
+            if (isActive && onJoinCall != null) ...[
+              SizedBox(width: s.xs),
+              FilledButton(
+                onPressed: () {
+                  HapticFeedback.mediumImpact();
+                  onJoinCall!();
+                },
+                child: const Text('Gabung Ruang'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MessageRow extends StatelessWidget {
   const _MessageRow({
     required this.message,
@@ -380,6 +557,7 @@ class _MessageRow extends StatelessWidget {
     required this.onToggleReaction,
     required this.onTogglePin,
     this.onDelete,
+    this.onSaveToMemories,
   });
 
   final Message message;
@@ -393,6 +571,7 @@ class _MessageRow extends StatelessWidget {
   final ValueChanged<String> onToggleReaction;
   final VoidCallback onTogglePin;
   final VoidCallback? onDelete;
+  final Future<void> Function()? onSaveToMemories;
 
   @override
   Widget build(BuildContext context) {
@@ -404,6 +583,8 @@ class _MessageRow extends StatelessWidget {
             DateTime.fromMillisecondsSinceEpoch(message.createdAt),
           )
         : '';
+    final stickerId = parseStickerId(message.body);
+    final sticker = stickerId != null ? stickerById(stickerId) : null;
 
     return InkWell(
       borderRadius: s.radiusSm,
@@ -419,10 +600,10 @@ class _MessageRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (!isGrouped)
-              MascotAvatarBadge(
-                character: mascotForUserSlot(sender.id),
-                showPresenceDot: false,
-                size: 36,
+              _SenderAvatar(
+                user: sender,
+                resolveMediaUrl: resolveMediaUrl,
+                mediaHeaders: mediaHeaders,
               )
             else
               const SizedBox(width: 36),
@@ -473,32 +654,40 @@ class _MessageRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  if (message.body.isNotEmpty)
+                  if (sticker != null)
+                    Padding(
+                      padding: EdgeInsets.only(top: s.xs),
+                      child: KopiMochiStickerWidget(spec: sticker, size: 124),
+                    )
+                  else if (message.body.isNotEmpty)
                     Padding(
                       padding: EdgeInsets.only(top: isGrouped ? 0 : 2),
                       child: SelectableText(message.body, style: t.bodyMd),
                     ),
                   if (message.media != null) ...[
                     SizedBox(height: s.xs),
-                    ClipRRect(
-                      borderRadius: s.radiusMd,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: 320,
-                          maxHeight: 260,
-                        ),
-                        child: Image.network(
-                          resolveMediaUrl(
-                            message.media!.thumbUrl ?? message.media!.url,
+                    GestureDetector(
+                      onTap: () => _openPhotoPreview(context),
+                      child: ClipRRect(
+                        borderRadius: s.radiusMd,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: 320,
+                            maxHeight: 260,
                           ),
-                          headers: mediaHeaders,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            padding: EdgeInsets.all(s.sm),
-                            color: c.bgSurface,
-                            child: Text(
-                              message.media!.originalName,
-                              style: t.bodySm,
+                          child: Image.network(
+                            resolveMediaUrl(
+                              message.media!.thumbUrl ?? message.media!.url,
+                            ),
+                            headers: mediaHeaders,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              padding: EdgeInsets.all(s.sm),
+                              color: c.bgSurface,
+                              child: Text(
+                                message.media!.originalName,
+                                style: t.bodySm,
+                              ),
                             ),
                           ),
                         ),
@@ -542,6 +731,51 @@ class _MessageRow extends StatelessWidget {
     );
   }
 
+  Future<void> _openPhotoPreview(BuildContext context) async {
+    final media = message.media;
+    if (media == null) return;
+    final c = context.colors;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (ctx) => Scaffold(
+          backgroundColor: c.bgCanvas,
+          appBar: AppBar(
+            backgroundColor: c.bgRail,
+            title: Text(
+              message.body.isNotEmpty ? message.body : media.originalName,
+              style: ctx.text.titleSm,
+              overflow: TextOverflow.ellipsis,
+            ),
+            actions: [
+              if (onSaveToMemories != null)
+                TextButton.icon(
+                  onPressed: () async {
+                    await onSaveToMemories!();
+                    if (ctx.mounted) {
+                      Navigator.of(ctx).pop();
+                    }
+                  },
+                  icon: const Icon(Icons.photo_album_outlined, size: 18),
+                  label: const Text('Simpan ke Memori'),
+                ),
+            ],
+          ),
+          body: Center(
+            child: InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4.5,
+              child: Image.network(
+                resolveMediaUrl(media.url),
+                headers: mediaHeaders,
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _showMessageActions(BuildContext context) async {
     final s = context.space;
     final t = context.text;
@@ -576,6 +810,15 @@ class _MessageRow extends StatelessWidget {
                     onReply();
                   },
                 ),
+                if (onSaveToMemories != null)
+                  ListTile(
+                    leading: const Icon(Icons.photo_album_outlined),
+                    title: Text('Simpan ke Album Memori', style: t.bodyMd),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      onSaveToMemories!();
+                    },
+                  ),
                 ListTile(
                   leading: const Icon(Icons.push_pin_outlined),
                   title: Text(
@@ -609,6 +852,44 @@ class _MessageRow extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _SenderAvatar extends StatelessWidget {
+  const _SenderAvatar({
+    required this.user,
+    required this.resolveMediaUrl,
+    required this.mediaHeaders,
+  });
+
+  final UserProfile user;
+  final String Function(String url) resolveMediaUrl;
+  final Map<String, String> mediaHeaders;
+
+  @override
+  Widget build(BuildContext context) {
+    final avatarUrl = user.avatarUrl;
+    if (avatarUrl != null && avatarUrl.isNotEmpty) {
+      return ClipOval(
+        child: Image.network(
+          resolveMediaUrl(avatarUrl),
+          headers: mediaHeaders,
+          width: 36,
+          height: 36,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => MascotAvatarBadge(
+            character: mascotForUserSlot(user.id),
+            showPresenceDot: false,
+            size: 36,
+          ),
+        ),
+      );
+    }
+    return MascotAvatarBadge(
+      character: mascotForUserSlot(user.id),
+      showPresenceDot: false,
+      size: 36,
     );
   }
 }

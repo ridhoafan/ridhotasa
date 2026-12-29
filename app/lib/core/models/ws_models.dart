@@ -189,6 +189,8 @@ class PresenceChangedPayload {
     required this.statusPreset,
     required this.statusText,
     required this.lastSeenAt,
+    this.displayName,
+    this.avatarUrl,
   });
 
   final int userId;
@@ -196,6 +198,8 @@ class PresenceChangedPayload {
   final String statusPreset;
   final String statusText;
   final int lastSeenAt;
+  final String? displayName;
+  final String? avatarUrl;
 
   factory PresenceChangedPayload.fromJson(Map<String, dynamic> json) {
     return PresenceChangedPayload(
@@ -204,6 +208,8 @@ class PresenceChangedPayload {
       statusPreset: (json['status_preset'] as String?) ?? 'offline',
       statusText: (json['status_text'] as String?) ?? '',
       lastSeenAt: (json['last_seen_at'] as num?)?.toInt() ?? 0,
+      displayName: json['display_name'] as String?,
+      avatarUrl: json['avatar_url'] as String?,
     );
   }
 
@@ -213,6 +219,8 @@ class PresenceChangedPayload {
         'status_preset': statusPreset,
         'status_text': statusText,
         'last_seen_at': lastSeenAt,
+        if (displayName != null) 'display_name': displayName,
+        if (avatarUrl != null) 'avatar_url': avatarUrl,
       };
 }
 

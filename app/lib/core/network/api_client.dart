@@ -195,6 +195,16 @@ class ApiClient {
     return UserProfile.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Convenience alias for updating current user's display name and/or avatar.
+  Future<UserProfile> updateMyProfile({
+    String? displayName,
+    String? avatarMediaId,
+  }) =>
+      updateProfile(
+        displayName: displayName,
+        avatarMediaId: avatarMediaId,
+      );
+
   Future<UserProfile> updateStatus({
     required String statusPreset,
     required String statusText,
@@ -292,6 +302,7 @@ class ApiClient {
     String kind = 'text',
     String? mediaId,
     int? replyToId,
+    int? albumId,
   }) async {
     final data = await _requestJson(
       'POST',
@@ -301,6 +312,7 @@ class ApiClient {
         'kind': kind,
         if (mediaId != null) 'media_id': mediaId,
         if (replyToId != null) 'reply_to_id': replyToId,
+        if (albumId != null) 'album_id': albumId,
       },
     );
     return Message.fromJson(data as Map<String, dynamic>);
@@ -365,6 +377,96 @@ class ApiClient {
     }
     final decoded = _decodeResponse(response);
     return MediaAttachment.fromJson(decoded as Map<String, dynamic>);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Memory Albums & Permanent Memories (v1.1.0)
+  // ---------------------------------------------------------------------------
+
+  Future<List<MemoryAlbum>> listMemoryAlbums() async {
+    final data = await _requestJson('GET', '/api/memories/albums');
+    final list = data is Map<String, dynamic>
+        ? (data['albums'] as List<dynamic>? ??
+            data['items'] as List<dynamic>? ??
+            const [])
+        : data is List<dynamic>
+            ? data
+            : const [];
+    return list
+        .map((e) => MemoryAlbum.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  Future<MemoryAlbum> createMemoryAlbum({
+    required String title,
+    String? coverMediaId,
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/memories/albums',
+      body: {
+        'title': title,
+        if (coverMediaId != null) 'cover_media_id': coverMediaId,
+      },
+    );
+    return MemoryAlbum.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<MemoryAlbum> updateMemoryAlbum(
+    int albumId, {
+    String? title,
+    String? coverMediaId,
+  }) async {
+    final data = await _requestJson(
+      'PATCH',
+      '/api/memories/albums/$albumId',
+      body: {
+        if (title != null) 'title': title,
+        if (coverMediaId != null) 'cover_media_id': coverMediaId,
+      },
+    );
+    return MemoryAlbum.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteMemoryAlbum(int albumId) async {
+    await _requestJson(
+      'DELETE',
+      '/api/memories/albums/$albumId',
+      expectEmpty: true,
+    );
+  }
+
+  Future<List<Message>> listMemories({
+    int? albumId,
+    String sort = 'newest',
+    int limit = 100,
+  }) async {
+    final query = <String, String>{
+      'sort': sort,
+      'limit': '$limit',
+      if (albumId != null) 'album_id': '$albumId',
+    };
+    final data = await _requestJson('GET', '/api/memories', query: query);
+    final list = data is Map<String, dynamic>
+        ? (data['memories'] as List<dynamic>? ??
+            data['messages'] as List<dynamic>? ??
+            data['items'] as List<dynamic>? ??
+            const [])
+        : data is List<dynamic>
+            ? data
+            : const [];
+    return list
+        .map((e) => Message.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  Future<Message> setMessageAlbum(int messageId, int? albumId) async {
+    final data = await _requestJson(
+      'PATCH',
+      '/api/messages/$messageId/album',
+      body: {'album_id': albumId},
+    );
+    return Message.fromJson(data as Map<String, dynamic>);
   }
 
   // ---------------------------------------------------------------------------
@@ -462,6 +564,31 @@ class ApiClient {
       body: {'media_id': mediaId, 'caption': caption},
     );
     return WidgetSnapshotResponse.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<LocketHistoryItem>> listLocketHistory({
+    int limit = 50,
+    int? beforeId,
+  }) async {
+    final query = <String, String>{
+      'limit': '$limit',
+      if (beforeId != null) 'before_id': '$beforeId',
+    };
+    final data = await _requestJson(
+      'GET',
+      '/api/ldr/locket/history',
+      query: query,
+    );
+    final list = data is Map<String, dynamic>
+        ? (data['history'] as List<dynamic>? ??
+            data['items'] as List<dynamic>? ??
+            const [])
+        : data is List<dynamic>
+            ? data
+            : const [];
+    return list
+        .map((e) => LocketHistoryItem.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
   }
 
   Future<NudgePayload> sendNudge({

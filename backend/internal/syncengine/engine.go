@@ -110,6 +110,7 @@ type BufferCmd struct {
 	SessionID  string `json:"session_id"`
 	Buffering  bool   `json:"buffering"`
 	PositionMs *int64 `json:"position_ms,omitempty"`
+	ForcePause bool   `json:"force_pause,omitempty"`
 }
 
 // CloseCmd ends the active Watch-Sync session.
@@ -300,7 +301,7 @@ func (e *Engine) Play(userID int, cmd PlayCmd) (State, bool) {
 	}
 
 	e.state.BufferingUserIDs = removeInt(e.state.BufferingUserIDs, userID)
-	if len(e.state.BufferingUserIDs) > 0 {
+	if len(e.state.BufferingUserIDs) > 0 && e.state.SourceType != SourceYouTube {
 		e.state.State = StateBuffering
 		e.resumeAfterBuffer = true
 	} else {
@@ -423,6 +424,20 @@ func (e *Engine) Buffer(userID int, cmd BufferCmd) (State, bool) {
 
 	now := e.nowFn()
 	nowMs := now.UnixMilli()
+
+	// Smooth YouTube Sync: do not force-pause the whole session on brief YouTube
+	// client micro-buffering (prevents cross-peer seek/buffer ping-pong).
+	if e.state.SourceType == SourceYouTube && !cmd.ForcePause {
+		if cmd.Buffering {
+			if !slices.Contains(e.state.BufferingUserIDs, userID) {
+				e.state.BufferingUserIDs = append(e.state.BufferingUserIDs, userID)
+				slices.Sort(e.state.BufferingUserIDs)
+			}
+		} else {
+			e.state.BufferingUserIDs = removeInt(e.state.BufferingUserIDs, userID)
+		}
+		return e.cloneStateLocked(), false
+	}
 
 	if cmd.Buffering {
 		if !slices.Contains(e.state.BufferingUserIDs, userID) {

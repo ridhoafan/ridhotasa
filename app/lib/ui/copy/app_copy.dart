@@ -1,48 +1,48 @@
-/// Warm, cute Indonesian microcopy for `ridhotasa` (zero tech jargon).
-/// Aligned with the Phase 1 Voice & Tone Guide (#18).
+/// Warm, cute Indonesian microcopy for `ridhotasa` (zero tech jargon, zero em-dashes,
+/// zero decorative emoji clutter in headings/buttons per anti-slop R-02 & R-04).
 class AppCopy {
   const AppCopy._();
 
   static const String appName = 'ridhotasa';
   static const String tagline =
-      'Ruang teduh & manis buat berdua — ngobrol, nobar, sampai ketiduran.';
+      'Ruang teduh buat berdua: ngobrol, nobar, sampai ketiduran.';
 
-  // Auth & Pairing
-  static const String welcomeTitle = 'Hai, selamat datang di ridhotasa';
+  // Auth & Simplified Login
+  static const String welcomeTitle = 'Selamat datang di ridhotasa';
   static const String welcomeSubtitle = 'Ruang kecil cuma buat kita berdua.';
-  static const String slotPickerTitle = 'Kamu yang mana nih?';
+  static const String slotPickerTitle = 'Pilih akun kamu';
   static const String serverLabel = 'Alamat server rumah kita';
+  static const String serverSettingsCta = 'Pengaturan Server';
   static const String passwordHint = 'Kata sandi rahasia kita';
-  static const String loginCta = 'Masuk ke ruang kita';
+  static const String loginCta = 'Masuk';
   static const String loginWrongCreds =
-      'Hmm, sandinya belum pas nih. Coba cek lagi ya.';
-  static const String pairTabCta = 'Masuk pakai kode / scan QR';
+      'Sandinya belum pas. Coba cek lagi ya.';
+  static const String pairTabCta = 'Masuk pakai kode pasangan';
   static const String pairHelper =
-      'Minta kode 6 huruf atau scan QR dari HP/laptop pasanganmu ya.';
+      'Minta kode 6 huruf dari perangkat pasanganmu.';
   static const String pairCodeTitle = 'Kode masuk buat pasanganmu';
   static const String pairCodeSubtitle =
-      'Berlaku 10 menit, cuma bisa dipakai sekali.';
+      'Berlaku 10 menit, hanya bisa dipakai sekali.';
   static const String pairCodeExpired =
-      'Kodenya udah kedaluwarsa nih. Minta kode baru sebentar ya.';
+      'Kodenya sudah kedaluwarsa. Minta kode baru sebentar ya.';
 
   // Android 2-Step Survival Setup
-  static const String survivalTitle =
-      'Biar call nggak putus pas ketiduran \u{1F319}';
+  static const String survivalTitle = 'Biar call tidak putus saat ketiduran';
   static const String survivalStep1Title = 'Izinkan Notifikasi';
   static const String survivalStep1Desc =
-      'Supaya dering panggilan & kode kangen langsung masuk.';
+      'Supaya dering panggilan dan sapaan kangen langsung masuk.';
   static const String survivalStep2Title = 'Matikan Batasan Baterai';
   static const String survivalStep2Desc =
-      'Biar suara tetap nyala walau layar HP dimatiin.';
-  static const String laterCta = 'Nanti aja deh';
+      'Biar suara tetap menyala walau layar HP dimatikan.';
+  static const String laterCta = 'Nanti saja';
 
   // Presence Presets
   static String statusLabel(String preset) {
     return switch (preset) {
       'online' => 'Lagi santai',
       'busy' => 'Lagi sibuk',
-      'nobar' => 'Siap nobar \u{1F37F}',
-      'sleep' => 'Tidur dulu \u{1F319}',
+      'nobar' => 'Siap nobar',
+      'sleep' => 'Tidur dulu',
       _ => 'Lagi off',
     };
   }
@@ -50,82 +50,82 @@ class AppCopy {
   static String defaultStatusText(String preset) {
     return switch (preset) {
       'online' => 'Siap ngobrol nih',
-      'busy' => 'Lagi fokus bentar, nanti aku bales ya',
+      'busy' => 'Lagi fokus sebentar, nanti aku balas ya',
       'nobar' => 'Yuk tonton bareng!',
-      'sleep' => 'Jangan dimatiin ya call-nya...',
+      'sleep' => 'Jangan dimatikan ya call-nya...',
       _ => 'Lagi istirahat sebentar',
     };
   }
 
   // Ruang Berdua & Calling
   static const String roomTitle = 'Ruang Berdua';
-  static const String roomIdleBanner = 'Ruang Berdua sepi nih';
+  static const String roomIdleBanner = 'Ruang Berdua masih sepi';
   static const String joinRoomCta = 'Masuk Ruang';
   static const String ringPartnerCta = 'Panggil Dia';
   static String partnerInsideBanner(String name) =>
-      '$name udah di dalam \u00B7 Yuk nyusul!';
+      '$name sudah di dalam. Yuk nyusul!';
   static const String joinNowCta = 'Gabung Sekarang';
-  static String outgoingRing(String name) => 'Lagi manggil $name...';
-  static const String waitingAnswer = 'Menunggu diangkat ya...';
+  static String outgoingRing(String name) => 'Memanggil $name...';
+  static const String waitingAnswer = 'Menunggu diangkat...';
   static String incomingCallSubtitle(String name, String mode) {
     return switch (mode) {
-      'video' => '$name ngajak video call nih',
-      'nobar' => '$name ngajak nobar nih \u{1F37F}',
-      _ => '$name ngajak ngobrol nih',
+      'video' => '$name mengajak video call',
+      'nobar' => '$name mengajak nobar',
+      _ => '$name mengajak ngobrol',
     };
   }
 
   static const String acceptVoice = 'Angkat';
   static const String acceptVideo = 'Dengan Video';
   static const String declineLater = 'Nanti dulu';
-  static const String connectingAudio = 'Nyambungin suara kalian...';
+  static const String connectingAudio = 'Menyambungkan suara kalian...';
   static const String reconnectingSoft =
-      'Sinyal lagi goyang, nyambungin ulang pelan-pelan...';
+      'Sinyal sedang goyang, menyambungkan ulang pelan-pelan...';
   static const String retryConnect = 'Coba Sambung Ulang';
   static const String lowDataMode = 'Mode Hemat Data';
   static const String micMutedReminder =
-      'Mic kamu lagi mati \u2014 ketuk buat ngomong';
+      'Mic kamu lagi mati. Ketuk tombol mic untuk bicara.';
   static const String turnRelaySuggestion =
-      'Sinyal lagi muter nih \u2014 mau pindah ke Nobar Sync biar tetap jernih & hemat kuota?';
+      'Sinyal lagi muter. Mau pindah ke Nobar Sync biar lebih jernih dan hemat kuota?';
   static const String switchToSync = 'Pindah ke Sync';
   static const String keepScreenShare = 'Tetap Share Layar';
 
   // Sleep Mode
   static const String sleepModeLabel = 'Mode Tidur';
   static const String sleepModeSubtitle =
-      'Layar diredupin \u00B7 suara bisik tetap jelas';
+      'Layar diredupkan, suara bisik tetap jelas';
   static String partnerSleeping(String name) =>
-      '$name udah masuk Mode Tidur \u{1F319}';
-  static const String silentReconnectToast =
-      'Tersambung lagi diam-diam \u2661';
+      '$name sudah masuk Mode Tidur';
+  static const String silentReconnectToast = 'Tersambung lagi diam-diam';
   static const String audioNormalTitle = 'Suara Normal';
   static const String audioNormalDesc = 'Redam berisik sekitar';
   static const String audioWhisperTitle = 'Mode Bisik';
   static const String audioWhisperDesc =
-      'Suara pelan & napas tetap terdengar';
-  static const String sleepExitHint = 'Ketuk dua kali atau tombol untuk bangun';
+      'Suara pelan dan napas tetap terdengar';
+  static const String sleepExitHint = 'Ketuk layar untuk kontrol atau bangun';
 
   // Nobar & Dual Audio Mixer
   static const String nobarYoutubeTitle = 'YouTube Sync';
   static const String nobarYoutubeDesc =
-      'Tempel link YouTube, play bareng tanpa delay';
-  static const String nobarLocalTitle = 'File Lokal';
+      'Tempel link YouTube, tonton bareng langsung sinkron';
+  static const String nobarLocalTitle = 'File Lokal Sync';
   static const String nobarLocalDesc =
-      'Sama-sama buka file film di HP/laptop, super jernih!';
+      'Keduanya pilih file film yang sama di HP/laptop, super jernih';
   static const String nobarScreenTitle = 'Share Layar';
   static const String nobarScreenDesc =
-      'Bagikan layar langsung sampai 1080p60';
+      'Bagikan layar langsung hingga 1080p60 untuk Netflix atau browser';
   static String waitingPartnerReady(String name) => 'Menunggu $name siap...';
   static String localFilePrompt(String name, String fileName) =>
-      '$name buka "$fileName" \u2014 pilih file yang sama yuk!';
-  static const String syncedPill = 'Sudah barengan \u2713';
+      '$name membuka "$fileName". Pilih file yang sama di perangkatmu.';
+  static const String syncedPill = 'Sudah barengan';
   static String voiceSliderLabel(String partnerName) => 'Suara $partnerName';
   static const String mediaSliderLabel = 'Suara Tontonan';
   static String autoDuckLabel(String partnerName) =>
-      'Kecilkan film saat $partnerName ngomong';
+      'Kecilkan film saat $partnerName bicara';
   static String autoDuckActive(String partnerName) =>
-      'Lagi ngecilin film biar suara $partnerName jelas...';
+      'Mengecilkan film biar suara $partnerName jelas...';
 
+  // Functional emoji reactions in Nobar & Chat (content, not UI chrome)
   static const List<String> quickReactions = <String>[
     '\u{1F602}',
     '\u{1F62D}',
@@ -135,61 +135,61 @@ class AppCopy {
     '\u{1F37F}',
   ];
 
-  // Locket, Kangen & Spaces
+  // Locket, Kangen, Albums & Spaces
   static String locketSheetTitle(String partnerName) =>
       'Kirim foto ke layar depan $partnerName';
   static const List<String> locketCaptionHints = <String>[
-    'Lagi lihat ini jadi inget kamu...',
+    'Lagi lihat ini jadi ingat kamu...',
     'Laporan makan siang hari ini!',
-    'Langit di sini lagi cakep banget',
-    'Temenin aku bentar dong \u2661',
+    'Langit di sini lagi bagus banget',
+    'Temenin aku sebentar dong',
   ];
   static String locketSentToast(String partnerName) =>
-      'Terkirim! Udah nongol di layar HP $partnerName \u2728';
+      'Terkirim! Sudah tampil di layar HP $partnerName.';
   static const String emptyLocketText =
-      'Belum ada foto hari ini \u2014 kirim satu yuk \u{1F4F8}';
-  static const String defaultKangen = 'Kangen nih~ \u2661';
+      'Belum ada foto hari ini. Jepret satu untuk layar depan pasanganmu.';
+  static const String defaultKangen = 'Kangen nih~';
   static const List<String> kangenPresets = <String>[
-    'Kangen banget nih \u{1F97A}',
-    'Jangan lupa makan ya \u{1F371}',
-    'Peluk virtual dulu sini \u{1FAC2}',
-    'Lagi mikirin kamu barusan \u2728',
-    'Semangat yaa hari ini! \u2600\uFE0F',
+    'Kangen banget nih',
+    'Jangan lupa makan ya',
+    'Peluk virtual dulu sini',
+    'Lagi mikirin kamu barusan',
+    'Semangat ya hari ini!',
   ];
   static const String kangenRateLimit =
-      'Sabar ya, pelukannya baru aja sampai \u2661';
+      'Sabar ya, sapaan kangen barusan baru saja sampai.';
 
   // Empty States & Custom Channels
-  static const String emptyChat = 'Mulai obrolan pertama kalian di sini \u2661';
+  static const String emptyChat = 'Mulai obrolan pertama kalian di sini.';
   static const String emptyWatchlist =
-      'Belum ada film di daftar \u2014 tambah yang pengen ditonton bareng yuk!';
+      'Belum ada film di daftar. Tambah yang ingin ditonton bareng.';
   static const String emptyMemori =
-      'Simpan momen manis pertama kalian biar nggak tenggelam di chat.';
+      'Simpan momen manis pertama kalian agar tidak tenggelam di chat.';
+  static const String memorySavedPermanent = 'Tersimpan permanen di Memori.';
   static const String emptyChecklist =
-      'Tulis ide kencan atau hal yang mau dilakuin pas ketemu nanti!';
-  static const String createSpaceTitle = 'Buat Ruang Baru';
+      'Tulis ide kencan atau hal yang mau dilakukan saat ketemu nanti.';
+  static const String createSpaceTitle = 'Buat Ruang Obrolan Baru';
   static const String createSpaceHint =
       'mis. resep-masak atau rencana-liburan';
   static const String systemChannelHint =
-      'Ruang utama ini nggak bisa dihapus ya.';
+      'Ruang utama ini tidak bisa dihapus ya.';
 
   // In-App Auto-Updater
   static String updateBannerText(String version, String sizeLabel) =>
-      'Ada versi baru ridhotasa (v$version) \u00B7 $sizeLabel';
-  static const String updateTitleOptional =
-      'Ada pembaruan baru buat kalian \u{1F381}';
+      'Ada versi baru ridhotasa (v$version, $sizeLabel)';
+  static const String updateTitleOptional = 'Pembaruan baru tersedia';
   static const String updateTitleMandatory =
-      'Yuk update dulu biar tetap bisa barengan';
+      'Perlu update dulu biar tetap bisa barengan';
   static const String updateNowCta = 'Update Sekarang';
-  static const String updateLaterCta = 'Nanti aja';
+  static const String updateLaterCta = 'Nanti saja';
   static String updateDownloading(int percent) =>
-      'Lagi ngunduh pembaruan... $percent%';
-  static const String updateVerifying = 'Lagi memastikan filenya aman...';
+      'Mengunduh pembaruan... $percent%';
+  static const String updateVerifying = 'Memeriksa keamanan file...';
   static const String updateAndroidPerm =
-      'Izinkan pemasangan dari ridhotasa sekali aja ya, habis itu otomatis beres.';
+      'Izinkan pemasangan dari ridhotasa sekali saja, setelah itu otomatis selesai.';
   static const String updateWindowsHandoff =
-      'Lagi pasang versi baru & buka ulang ridhotasa sebentar...';
+      'Memasang versi baru dan membuka ulang ridhotasa...';
   static const String updateFailed =
-      'Unduhannya sempat terputus. Coba ulang lagi ya.';
-  static const String upToDateText = 'ridhotasa kamu sudah paling baru \u2713';
+      'Unduhan sempat terputus. Coba ulang lagi ya.';
+  static const String upToDateText = 'ridhotasa kamu sudah versi terbaru.';
 }

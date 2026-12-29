@@ -147,6 +147,14 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/messages/{id}", s.requireAuth(s.handleDeleteMessage))
 	mux.HandleFunc("PUT /api/messages/{id}/pin", s.requireAuth(s.handlePinMessage))
 	mux.HandleFunc("PUT /api/messages/{id}/reactions", s.requireAuth(s.handleToggleReaction))
+	mux.HandleFunc("PATCH /api/messages/{id}/album", s.requireAuth(s.handleSetMessageAlbum))
+
+	// Memories & Albums (v1.1.0)
+	mux.HandleFunc("GET /api/memories/albums", s.requireAuth(s.handleListMemoryAlbums))
+	mux.HandleFunc("POST /api/memories/albums", s.requireAuth(s.handleCreateMemoryAlbum))
+	mux.HandleFunc("PATCH /api/memories/albums/{id}", s.requireAuth(s.handleUpdateMemoryAlbum))
+	mux.HandleFunc("DELETE /api/memories/albums/{id}", s.requireAuth(s.handleDeleteMemoryAlbum))
+	mux.HandleFunc("GET /api/memories", s.requireAuth(s.handleListMemories))
 
 	// Media
 	mux.HandleFunc("POST /api/media", s.requireAuth(s.handleUploadMedia))
@@ -163,6 +171,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ldr/widget-snapshot", s.requireAuth(s.handleGetWidgetSnapshot))
 	mux.HandleFunc("PATCH /api/ldr/meta", s.requireAuth(s.handleUpdateCoupleMeta))
 	mux.HandleFunc("POST /api/ldr/locket", s.requireAuth(s.handleSendLocket))
+	mux.HandleFunc("GET /api/ldr/locket/history", s.requireAuth(s.handleListLocketHistory))
 	mux.HandleFunc("POST /api/ldr/nudge", s.requireAuth(s.handleSendNudge))
 	mux.HandleFunc("GET /api/ldr/checklist", s.requireAuth(s.handleListChecklist))
 	mux.HandleFunc("POST /api/ldr/checklist", s.requireAuth(s.handleCreateChecklist))

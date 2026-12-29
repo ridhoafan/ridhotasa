@@ -380,22 +380,43 @@ func (s *Store) UpdateCoupleMeta(ctx context.Context, in UpdateCoupleMetaInput) 
 	return m, nil
 }
 
-// UpdateLocketPhoto sets the active Locket-style home screen widget photo & caption.
+// UpdateLocketPhoto sets the active Locket-style home screen widget photo & caption
+// and appends an entry to locket_history atomically.
 func (s *Store) UpdateLocketPhoto(ctx context.Context, mediaID, caption string, senderID int64) (CoupleMeta, error) {
 	if _, err := s.GetMediaByID(ctx, mediaID); err != nil {
 		return CoupleMeta{}, err
 	}
 	now := nowMs()
 	caption = strings.TrimSpace(caption)
-	_, err := s.writeDB.ExecContext(ctx, `
-		UPDATE couple_meta
-		SET locket_media_id = ?, locket_caption = ?, locket_sender_id = ?, locket_sent_at = ?, updated_at = ?
-		WHERE id = 1
-	`, mediaID, caption, senderID, now, now)
+
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return CoupleMeta{}, err
 	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE couple_meta
+		SET locket_media_id = ?, locket_caption = ?, locket_sender_id = ?, locket_sent_at = ?, updated_at = ?
+		WHERE id = 1
+	`, mediaID, caption, senderID, now, now); err != nil {
+		return CoupleMeta{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO locket_history (media_id, caption, sender_id, created_at)
+		VALUES (?, ?, ?, ?)
+	`, mediaID, caption, senderID, now); err != nil {
+		return CoupleMeta{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CoupleMeta{}, err
+	}
 	return s.GetCoupleMeta(ctx)
+}
+
+// SaveLocketPhoto is an alias for UpdateLocketPhoto.
+func (s *Store) SaveLocketPhoto(ctx context.Context, mediaID, caption string, senderID int64) (CoupleMeta, error) {
+	return s.UpdateLocketPhoto(ctx, mediaID, caption, senderID)
 }
 
 // GetWidgetSnapshot builds the unified WidgetSnapshotResponse for Android Home Widget + header.

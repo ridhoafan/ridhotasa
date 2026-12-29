@@ -57,11 +57,14 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	prof := updated.ToProfile(s.isOnline(updated.ID))
 	s.broadcast("presence.changed", map[string]any{
 		"user_id":       prof.ID,
+		"display_name":  prof.DisplayName,
+		"avatar_url":    prof.AvatarURL,
 		"is_online":     prof.IsOnline,
 		"status_preset": prof.StatusPreset,
 		"status_text":   prof.StatusText,
 		"last_seen_at":  prof.LastSeenAt,
 	})
+	s.pushWidgetUpdate(r.Context(), partnerIDOf(claims.UserID))
 	writeJSON(w, http.StatusOK, prof)
 }
 
@@ -202,6 +205,7 @@ func (s *Server) handleCreateMessage(w http.ResponseWriter, r *http.Request) {
 		Kind      string  `json:"kind"`
 		Body      string  `json:"body"`
 		MediaID   *string `json:"media_id"`
+		AlbumID   *int64  `json:"album_id"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
@@ -215,6 +219,7 @@ func (s *Server) handleCreateMessage(w http.ResponseWriter, r *http.Request) {
 		Kind:      req.Kind,
 		Body:      req.Body,
 		MediaID:   req.MediaID,
+		AlbumID:   req.AlbumID,
 	})
 	if err != nil {
 		writeStoreError(w, err)
