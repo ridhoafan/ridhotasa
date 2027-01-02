@@ -273,6 +273,7 @@ class AppController extends ChangeNotifier {
   final ValueNotifier<bool> techInspectorUnlocked = ValueNotifier<bool>(false);
   final ValueNotifier<bool> techInspectorOpen = ValueNotifier<bool>(false);
   final ValueNotifier<bool> cinemaMode = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> videoHudVisible = ValueNotifier<bool>(true);
   final ValueNotifier<CallIncomingPayload?> incomingCall =
       ValueNotifier<CallIncomingPayload?>(null);
   final ValueNotifier<bool> partnerTyping = ValueNotifier<bool>(false);
@@ -307,7 +308,7 @@ class AppController extends ChangeNotifier {
   bool _authSubmitting = false;
   String? _authError;
   String _serverUrl = kDefaultServerUrl;
-  String _appVersionLabel = '1.4.1+8';
+  String _appVersionLabel = '1.4.2+9';
   String? _deviceId;
 
   UserProfile? _selfUser;
@@ -1984,6 +1985,7 @@ class AppController extends ChangeNotifier {
     techInspectorUnlocked.dispose();
     techInspectorOpen.dispose();
     cinemaMode.dispose();
+    videoHudVisible.dispose();
     incomingCall.dispose();
     partnerTyping.dispose();
     unreadInCallChatCount.dispose();

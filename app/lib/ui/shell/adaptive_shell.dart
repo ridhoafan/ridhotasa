@@ -810,10 +810,24 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       final activeChat = _resolvedChatChannel();
       final dayCount = ctrl.widgetSnapshot?.dayCount ?? 0;
 
-      mobileBody = Scaffold(
-        backgroundColor: c.bgCanvas,
-        drawer: _buildMobileDiscordDrawer(context),
-        appBar: PreferredSize(
+      mobileBody = ValueListenableBuilder<bool>(
+        valueListenable: ctrl.videoHudVisible,
+        builder: (context, hudVisible, _) {
+          final callNow = ctrl.rtc.state.value;
+          final immersiveVideo = _mobileTabIndex == 1 &&
+              callNow.inRoom &&
+              callNow.remoteCameraActive &&
+              !callNow.remoteScreenActive &&
+              !callNow.screenOn &&
+              !callNow.sleepMode &&
+              !hudVisible;
+
+          return Scaffold(
+            backgroundColor: c.bgCanvas,
+            drawer: _buildMobileDiscordDrawer(context),
+            appBar: immersiveVideo
+                ? null
+                : PreferredSize(
           preferredSize: const Size.fromHeight(56),
           child: Container(
             decoration: BoxDecoration(
@@ -1133,46 +1147,50 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             ),
           ],
         ),
-        bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            color: c.bgRail,
-            border: Border(top: BorderSide(color: c.borderHairline)),
-          ),
-          child: NavigationBar(
-            height: 62,
-            backgroundColor: c.bgRail,
-            indicatorColor: c.accentSoft,
-            selectedIndex: _mobileTabIndex,
-            onDestinationSelected: (idx) =>
-                setState(() => _mobileTabIndex = idx),
-            destinations: [
-              NavigationDestination(
-                icon: const Icon(Icons.chat_bubble_outline_rounded),
-                selectedIcon: Icon(
-                  Icons.chat_bubble_rounded,
-                  color: c.accentPrimary,
-                ),
-                label: 'Obrolan',
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.headset_mic_outlined),
-                selectedIcon: Icon(
-                  Icons.headphones_rounded,
-                  color: c.accentPrimary,
-                ),
-                label: 'Ruang',
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.favorite_border_rounded),
-                selectedIcon: Icon(
-                  Icons.favorite_rounded,
-                  color: c.accentPrimary,
-                ),
-                label: 'Kita',
-              ),
-            ],
-          ),
-        ),
+            bottomNavigationBar: immersiveVideo
+                ? null
+                : Container(
+                    decoration: BoxDecoration(
+                      color: c.bgRail,
+                      border: Border(top: BorderSide(color: c.borderHairline)),
+                    ),
+                    child: NavigationBar(
+                      height: 62,
+                      backgroundColor: c.bgRail,
+                      indicatorColor: c.accentSoft,
+                      selectedIndex: _mobileTabIndex,
+                      onDestinationSelected: (idx) =>
+                          setState(() => _mobileTabIndex = idx),
+                      destinations: [
+                        NavigationDestination(
+                          icon: const Icon(Icons.chat_bubble_outline_rounded),
+                          selectedIcon: Icon(
+                            Icons.chat_bubble_rounded,
+                            color: c.accentPrimary,
+                          ),
+                          label: 'Obrolan',
+                        ),
+                        NavigationDestination(
+                          icon: const Icon(Icons.headset_mic_outlined),
+                          selectedIcon: Icon(
+                            Icons.headphones_rounded,
+                            color: c.accentPrimary,
+                          ),
+                          label: 'Ruang',
+                        ),
+                        NavigationDestination(
+                          icon: const Icon(Icons.favorite_border_rounded),
+                          selectedIcon: Icon(
+                            Icons.favorite_rounded,
+                            color: c.accentPrimary,
+                          ),
+                          label: 'Kita',
+                        ),
+                      ],
+                    ),
+                  ),
+          );
+        },
       );
     }
 

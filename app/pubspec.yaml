@@ -1,7 +1,7 @@
 name: ridhotasa
 description: "ridhotasa — Ruang teduh pribadi buat berdua (ngobrol, nobar, sampai ketiduran)."
 publish_to: 'none'
-version: 1.4.1+8
+version: 1.4.2+9
 
 environment:
   sdk: ^3.7.0

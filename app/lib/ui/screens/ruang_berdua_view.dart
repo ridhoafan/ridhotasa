@@ -72,14 +72,49 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
   void initState() {
     super.initState();
     widget.controller.watchSync.state.addListener(_onSyncStateChanged);
+    widget.controller.rtc.state.addListener(_onRtcVideoHudCheck);
   }
 
   @override
   void dispose() {
     _hudHideTimer?.cancel();
     widget.controller.watchSync.state.removeListener(_onSyncStateChanged);
+    widget.controller.rtc.state.removeListener(_onRtcVideoHudCheck);
     _disposeSyncAdapters();
     super.dispose();
+  }
+
+  bool _wasRemoteCamActive = false;
+
+  void _onRtcVideoHudCheck() {
+    final call = widget.controller.rtc.state.value;
+    final remoteCam = call.inRoom && call.remoteCameraActive && !call.sleepMode;
+    if (remoteCam && !_wasRemoteCamActive) {
+      // Auto-hide floating controls after 4s once partner video starts (WhatsApp style)
+      _scheduleHudAutoHide();
+    } else if (!remoteCam && _wasRemoteCamActive) {
+      _hudHideTimer?.cancel();
+      widget.controller.videoHudVisible.value = true;
+      if (!_hudVisible && mounted) {
+        setState(() => _hudVisible = true);
+      }
+    }
+    _wasRemoteCamActive = remoteCam;
+  }
+
+  void _scheduleHudAutoHide() {
+    _hudHideTimer?.cancel();
+    _hudHideTimer = Timer(const Duration(seconds: 4), () {
+      if (!mounted) return;
+      final call = widget.controller.rtc.state.value;
+      final shouldHide = widget.isLandscapeCinema ||
+          widget.controller.cinemaMode.value ||
+          (call.inRoom && call.remoteCameraActive && !call.sleepMode);
+      if (shouldHide) {
+        setState(() => _hudVisible = false);
+        widget.controller.videoHudVisible.value = false;
+      }
+    });
   }
 
   void _disposeSyncAdapters() {
@@ -141,15 +176,12 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
   }
 
   void _pokeHud() {
-    setState(() => _hudVisible = !_hudVisible);
+    final next = !_hudVisible;
+    setState(() => _hudVisible = next);
+    widget.controller.videoHudVisible.value = next;
     _hudHideTimer?.cancel();
-    if (_hudVisible) {
-      _hudHideTimer = Timer(const Duration(seconds: 4), () {
-        if (mounted &&
-            (widget.isLandscapeCinema || widget.controller.cinemaMode.value)) {
-          setState(() => _hudVisible = false);
-        }
-      });
+    if (next) {
+      _scheduleHudAutoHide();
     }
   }
 
@@ -267,83 +299,116 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
           );
         }
 
-        // Standard Voice / Video Duo Stage
+        // Standard Voice / Video Duo Stage (WhatsApp-style tap-to-toggle full video!)
+        final isPartnerVideo = call.remoteCameraActive;
+        final showDuoHud = !isPartnerVideo || _hudVisible;
+
         return Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(
-              color: c.bgCanvas,
-              child: _buildVoiceOrVideoDuoStage(context, call, partnerName),
+            GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: isPartnerVideo ? _pokeHud : null,
+              child: ColoredBox(
+                color: c.bgCanvas,
+                child: _buildVoiceOrVideoDuoStage(
+                  context,
+                  call,
+                  partnerName,
+                  hudVisible: showDuoHud,
+                ),
+              ),
             ),
 
             // Isolated Floating Reactions Overlay (RepaintBoundary)
             FloatingReactionOverlay(reactionStream: ctrl.reactionStream),
 
-            // Top bar (solid surface / linear gradient — ZERO BackdropFilter!)
-            Align(
-              alignment: Alignment.topCenter,
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [c.videoScrim, Colors.transparent],
-                  ),
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: s.md,
-                      vertical: s.xs,
+            // Top bar (auto-hides cleanly on video calls; tap video to toggle!)
+            AnimatedOpacity(
+              opacity: showDuoHud ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: IgnorePointer(
+                ignoring: !showDuoHud,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [c.videoScrim, Colors.transparent],
+                      ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
+                    child: SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: s.md,
+                          vertical: s.xs,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            _LiveRoomStatusChip(
-                              label: AppCopy.roomTitle,
-                              connected:
-                                  call.phase == RtcConnectionPhase.connected,
-                              durationListenable: ctrl.callDurationSeconds,
+                            Row(
+                              children: [
+                                _LiveRoomStatusChip(
+                                  label: AppCopy.roomTitle,
+                                  connected: call.phase ==
+                                      RtcConnectionPhase.connected,
+                                  durationListenable: ctrl.callDurationSeconds,
+                                ),
+                                const Spacer(),
+                                _InspectorTriggerButton(controller: ctrl),
+                                if (widget.onToggleChatDrawer != null)
+                                  _InCallChatIconButton(
+                                    unreadListenable:
+                                        ctrl.unreadInCallChatCount,
+                                    onTap: widget.onToggleChatDrawer!,
+                                  ),
+                              ],
                             ),
-                            const Spacer(),
-                            _InspectorTriggerButton(controller: ctrl),
-                            if (widget.onToggleChatDrawer != null)
-                              _InCallChatIconButton(
-                                unreadListenable: ctrl.unreadInCallChatCount,
-                                onTap: widget.onToggleChatDrawer!,
+                            if (call.muted)
+                              Padding(
+                                padding: EdgeInsets.only(top: s.xs),
+                                child: Text(
+                                  AppCopy.micMutedReminder,
+                                  style: t.bodySm.copyWith(color: c.statusWarn),
+                                ),
                               ),
                           ],
                         ),
-                        if (call.muted)
-                          Padding(
-                            padding: EdgeInsets.only(top: s.xs),
-                            child: Text(
-                              AppCopy.micMutedReminder,
-                              style: t.bodySm.copyWith(color: c.statusWarn),
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
 
-            // Bottom Tactile Controls Pill
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(s.md, s.sm, s.md, s.sm),
-                  child: _buildControlPill(
-                    context,
-                    call: call,
-                    partnerName: partnerName,
-                    hasPrimaryMedia: false,
+            // Bottom Tactile Controls Pill (slides & fades out when HUD hidden!)
+            AnimatedSlide(
+              offset: showDuoHud ? Offset.zero : const Offset(0, 0.35),
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: showDuoHud ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 200),
+                child: IgnorePointer(
+                  ignoring: !showDuoHud,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(s.md, s.sm, s.md, s.sm),
+                        child: _buildControlPill(
+                          context,
+                          call: call,
+                          partnerName: partnerName,
+                          hasPrimaryMedia: false,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -977,8 +1042,9 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
   Widget _buildVoiceOrVideoDuoStage(
     BuildContext context,
     RtcCallState call,
-    String partnerName,
-  ) {
+    String partnerName, {
+    bool hudVisible = true,
+  }) {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
@@ -1002,7 +1068,7 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
             DraggablePipOverlay(
               width: pipWidth,
               height: pipHeight,
-              subtitleSafeBottom: s.pipSubtitleSafeBottom,
+              subtitleSafeBottom: hudVisible ? s.pipSubtitleSafeBottom : 20.0,
               child: RepaintBoundary(
                 child: RTCVideoView(
                   ctrl.rtc.localCameraRenderer,
