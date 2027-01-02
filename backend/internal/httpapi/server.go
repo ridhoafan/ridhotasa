@@ -182,9 +182,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/rtc/ice-config", s.requireAuth(s.handleGetICEConfig))
 	mux.HandleFunc("GET /api/rtc/telemetry", s.requireAuth(s.handleGetTelemetry))
 
-	// In-App Auto-Updater
-	mux.HandleFunc("GET /api/releases/latest", s.requireAuth(s.handleReleaseLatest))
-	mux.HandleFunc("GET /api/releases/download/{id}", s.requireAuthOrQueryToken(s.handleReleaseDownload))
+	// In-App Auto-Updater (latest check & binary download are public so
+	// clients can self-update even if their 24h access token expired;
+	// publish & history remain strictly protected).
+	mux.HandleFunc("GET /api/releases/latest", s.handleReleaseLatest)
+	mux.HandleFunc("GET /api/releases/download/{id}", s.handleReleaseDownload)
 	mux.HandleFunc("POST /api/releases/publish", s.handleReleasePublish)
 	mux.HandleFunc("GET /api/releases", s.requireAuth(s.handleReleaseList))
 }
