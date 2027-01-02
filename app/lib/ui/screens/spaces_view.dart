@@ -10,6 +10,7 @@ import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
 import '../widgets/ldr_delights_widgets.dart';
 import '../widgets/photo_editor_screen.dart';
+import '../widgets/photo_lightbox.dart';
 
 /// Shared `# watchlist` space with status filters and 1-tap "Nobar" launcher.
 class WatchlistView extends StatefulWidget {
@@ -369,25 +370,42 @@ class MemoriesView extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: s.radiusMd,
-                    child: SizedBox(
-                      width: 72,
-                      height: 72,
-                      child: locket != null
-                          ? Image.network(
-                              resolveMediaUrl(locket.thumbUrl ?? locket.url),
+                  GestureDetector(
+                    onTap: locket == null
+                        ? null
+                        : () => PhotoLightbox.show(
+                              context,
                               headers: mediaHeaders,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  const CuteGiftMascot(size: 52),
-                            )
-                          : ColoredBox(
-                              color: c.bgCanvas,
-                              child: const Center(
-                                child: MochiKopiPair(width: 64, height: 48),
-                              ),
+                              items: [
+                                LightboxPhotoItem(
+                                  url: resolveMediaUrl(locket.url),
+                                  caption: locket.caption,
+                                  subtitle: locket.sentAt > 0
+                                      ? 'Locket · ${DateFormat('d MMM yyyy, HH:mm').format(DateTime.fromMillisecondsSinceEpoch(locket.sentAt))}'
+                                      : 'Locket Layar Depan',
+                                ),
+                              ],
                             ),
+                    child: ClipRRect(
+                      borderRadius: s.radiusMd,
+                      child: SizedBox(
+                        width: 72,
+                        height: 72,
+                        child: locket != null
+                            ? Image.network(
+                                resolveMediaUrl(locket.thumbUrl ?? locket.url),
+                                headers: mediaHeaders,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const CuteGiftMascot(size: 52),
+                              )
+                            : ColoredBox(
+                                color: c.bgCanvas,
+                                child: const Center(
+                                  child: MochiKopiPair(width: 64, height: 48),
+                                ),
+                              ),
+                      ),
                     ),
                   ),
                   SizedBox(width: s.md),
@@ -430,39 +448,57 @@ class MemoriesView extends StatelessWidget {
                     separatorBuilder: (_, __) => SizedBox(width: s.xs),
                     itemBuilder: (context, idx) {
                       final item = locketHistory[idx];
-                      return SizedBox(
-                        width: 76,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ClipRRect(
-                              borderRadius: s.radiusSm,
-                              child: Image.network(
-                                resolveMediaUrl(item.thumbUrl ?? item.url),
-                                headers: mediaHeaders,
-                                width: 76,
-                                height: 68,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => ColoredBox(
-                                  color: c.bgCanvas,
-                                  child: const SizedBox(width: 76, height: 68),
+                      return GestureDetector(
+                        onTap: () => PhotoLightbox.show(
+                          context,
+                          headers: mediaHeaders,
+                          initialIndex: idx,
+                          items: locketHistory
+                              .map(
+                                (h) => LightboxPhotoItem(
+                                  url: resolveMediaUrl(h.url),
+                                  caption: h.caption,
+                                  subtitle: h.createdAt > 0
+                                      ? 'Locket · ${DateFormat('d MMM yyyy, HH:mm').format(DateTime.fromMillisecondsSinceEpoch(h.createdAt))}'
+                                      : 'Riwayat Locket',
+                                ),
+                              )
+                              .toList(),
+                        ),
+                        child: SizedBox(
+                          width: 76,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ClipRRect(
+                                borderRadius: s.radiusSm,
+                                child: Image.network(
+                                  resolveMediaUrl(item.thumbUrl ?? item.url),
+                                  headers: mediaHeaders,
+                                  width: 76,
+                                  height: 68,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => ColoredBox(
+                                    color: c.bgCanvas,
+                                    child: const SizedBox(width: 76, height: 68),
+                                  ),
                                 ),
                               ),
-                            ),
-                            SizedBox(height: s.xxs),
-                            Text(
-                              item.caption.isNotEmpty
-                                  ? item.caption
-                                  : DateFormat('d/M').format(
-                                      DateTime.fromMillisecondsSinceEpoch(
-                                        item.createdAt,
+                              SizedBox(height: s.xxs),
+                              Text(
+                                item.caption.isNotEmpty
+                                    ? item.caption
+                                    : DateFormat('d/M').format(
+                                        DateTime.fromMillisecondsSinceEpoch(
+                                          item.createdAt,
+                                        ),
                                       ),
-                                    ),
-                              style: t.overline,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
+                                style: t.overline,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
                         ),
                       );
                     },
@@ -580,14 +616,48 @@ class MemoriesView extends StatelessWidget {
                   ),
                   SizedBox(height: s.xs),
                   if (m.media != null)
-                    ClipRRect(
-                      borderRadius: s.radiusMd,
-                      child: AspectRatio(
-                        aspectRatio: 16 / 10,
-                        child: Image.network(
-                          resolveMediaUrl(m.media!.url),
+                    GestureDetector(
+                      onTap: () {
+                        final photoMoments =
+                            moments.where((x) => x.media != null).toList();
+                        final startIdx =
+                            photoMoments.indexWhere((x) => x.id == m.id);
+                        PhotoLightbox.show(
+                          context,
                           headers: mediaHeaders,
-                          fit: BoxFit.cover,
+                          initialIndex: startIdx < 0 ? 0 : startIdx,
+                          items: photoMoments
+                              .map(
+                                (pm) => LightboxPhotoItem(
+                                  url: resolveMediaUrl(pm.media!.url),
+                                  caption: pm.body,
+                                  subtitle: pm.createdAt > 0
+                                      ? DateFormat('d MMM yyyy, HH:mm').format(
+                                          DateTime.fromMillisecondsSinceEpoch(
+                                            pm.createdAt,
+                                          ),
+                                        )
+                                      : '',
+                                  actionLabel:
+                                      albums.isNotEmpty ? 'Album' : null,
+                                  onAction: albums.isNotEmpty
+                                      ? () =>
+                                          _openMoveToAlbumSheet(context, pm)
+                                      : null,
+                                ),
+                              )
+                              .toList(),
+                        );
+                      },
+                      child: ClipRRect(
+                        borderRadius: s.radiusMd,
+                        child: AspectRatio(
+                          aspectRatio: 16 / 10,
+                          child: Image.network(
+                            resolveMediaUrl(m.media!.url),
+                            headers: mediaHeaders,
+                            fit: BoxFit.cover,
+                          ),
                         ),
                       ),
                     ),

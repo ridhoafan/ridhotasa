@@ -15,6 +15,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -42,6 +43,19 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
             WidgetSyncWorker.enqueueOneShot(context)
         } catch (t: Throwable) {
             Log.e(TAG, "onUpdate failed safely", t)
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        try {
+            renderWidget(context, appWidgetManager, appWidgetId)
+        } catch (t: Throwable) {
+            Log.e(TAG, "onAppWidgetOptionsChanged failed safely", t)
         }
     }
 
@@ -168,15 +182,31 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                         views.setTextViewText(R.id.widget_status_line, liveStatus)
                     }
                     else -> {
-                        // full_photo (Default)
-                        val pillText = if (moodEmoji.isNotBlank()) {
+                        // full_photo (Default — 1:1 square Locket default, dynamically adapts if resized)
+                        val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+                        val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180).coerceAtLeast(110)
+                        val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180).coerceAtLeast(110)
+                        val ratio = (minW.toFloat() / minH.toFloat()).coerceIn(0.65f, 2.2f)
+                        val bmpW: Int
+                        val bmpH: Int
+                        if (ratio >= 1f) {
+                            bmpW = 512
+                            bmpH = (512f / ratio).toInt().coerceIn(240, 512)
+                        } else {
+                            bmpH = 512
+                            bmpW = (512f * ratio).toInt().coerceIn(240, 512)
+                        }
+                        val isCompactSquare = ratio < 1.35f
+                        val pillText = if (isCompactSquare) {
+                            if (moodEmoji.isNotBlank()) "$moodEmoji $partnerName" else "${presetEmoji(statusPreset)} $partnerName"
+                        } else if (moodEmoji.isNotBlank()) {
                             "${presetEmoji(statusPreset)} $partnerName · $moodEmoji $moodLabel"
                         } else {
                             "${presetEmoji(statusPreset)} $partnerName · ${statusText.ifBlank { shortPreset(statusPreset) }}"
                         }
                         views.setTextViewText(R.id.widget_status_pill, pillText)
 
-                        val bmp = decodeAndRoundBitmap(locketPhotoPath, 512, 320, 44f)
+                        val bmp = decodeAndRoundBitmap(locketPhotoPath, bmpW, bmpH, 48f)
                         if (bmp != null) {
                             views.setImageViewBitmap(R.id.widget_locket_image, bmp)
                             views.setViewVisibility(R.id.widget_locket_image, View.VISIBLE)
