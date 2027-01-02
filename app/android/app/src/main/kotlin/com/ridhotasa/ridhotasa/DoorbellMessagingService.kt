@@ -52,6 +52,12 @@ class DoorbellMessagingService : FirebaseMessagingService() {
                 NotificationHelper.showKangen(this, senderName, text)
                 WidgetSyncWorker.enqueueOneShot(applicationContext)
             }
+            "bereal_prompt" -> {
+                wakeScreenBriefly()
+                val senderName = data["sender_name"] ?: "Pasanganmu"
+                val text = data["message"] ?: "Waktunya BeReal berdua! Foto sekarang yuk"
+                NotificationHelper.showBeRealPrompt(this, senderName, text)
+            }
         }
     }
 

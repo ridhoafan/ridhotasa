@@ -66,8 +66,9 @@ type Server struct {
 	telemetry      TelemetryProvider
 	logger         *slog.Logger
 
-	authLimiter  *rateLimiter
-	nudgeLimiter *rateLimiter
+	authLimiter   *rateLimiter
+	nudgeLimiter  *rateLimiter
+	beRealLimiter *rateLimiter
 }
 
 // NewServer constructs a Server with safe defaults.
@@ -104,8 +105,9 @@ func NewServer(deps Dependencies) *Server {
 		rtcConfig:      deps.RTCConfig,
 		telemetry:      deps.Telemetry,
 		logger:         logger,
-		authLimiter:    newRateLimiter(10, time.Minute),
-		nudgeLimiter:   newRateLimiter(3, 15*time.Second),
+		authLimiter:   newRateLimiter(10, time.Minute),
+		nudgeLimiter:  newRateLimiter(3, 15*time.Second),
+		beRealLimiter: newRateLimiter(3, time.Minute),
 	}
 }
 
@@ -175,6 +177,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ldr/locket", s.requireAuth(s.handleSendLocket))
 	mux.HandleFunc("GET /api/ldr/locket/history", s.requireAuth(s.handleListLocketHistory))
 	mux.HandleFunc("POST /api/ldr/nudge", s.requireAuth(s.handleSendNudge))
+	mux.HandleFunc("POST /api/ldr/bereal-prompt", s.requireAuth(s.handleBeRealPrompt))
 	mux.HandleFunc("GET /api/ldr/checklist", s.requireAuth(s.handleListChecklist))
 	mux.HandleFunc("POST /api/ldr/checklist", s.requireAuth(s.handleCreateChecklist))
 	mux.HandleFunc("PATCH /api/ldr/checklist/{id}", s.requireAuth(s.handleUpdateChecklist))

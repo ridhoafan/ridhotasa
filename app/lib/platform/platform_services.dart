@@ -1,5 +1,6 @@
 import 'app_updater.dart';
 import 'audio_route_controller.dart';
+import 'bereal_camera_bridge.dart';
 import 'ldr_home_widget_bridge.dart';
 import 'native_call_bridge.dart';
 import 'notification_bridge.dart';
@@ -13,6 +14,7 @@ import 'windows_desktop_bridge.dart';
 
 export 'app_updater.dart';
 export 'audio_route_controller.dart';
+export 'bereal_camera_bridge.dart';
 export 'ldr_home_widget_bridge.dart';
 export 'native_call_bridge.dart';
 export 'native_channel.dart';
@@ -39,6 +41,7 @@ class PlatformServices {
     SoundFxService? soundFx,
     NotificationBridge? notifications,
     VoiceNoteRecorder? voiceRecorder,
+    BeRealCameraBridge? beRealCamera,
   })  : callBridge = callBridge ?? NativeCallBridge(),
         screenShareBridge = screenShareBridge ?? ScreenShareServiceBridge(),
         audioRoutes = audioRoutes ?? AudioRouteController(),
@@ -48,7 +51,8 @@ class PlatformServices {
         windowsDesktop = windowsDesktop ?? WindowsDesktopBridge(),
         pip = pip ?? PipBridge(),
         soundFx = soundFx ?? SoundFxService(),
-        voiceRecorder = voiceRecorder ?? VoiceNoteRecorder() {
+        voiceRecorder = voiceRecorder ?? VoiceNoteRecorder(),
+        beRealCamera = beRealCamera ?? BeRealCameraBridge() {
     this.notifications =
         notifications ?? NotificationBridge(this.soundFx, this.windowsDesktop);
     callServicePort = NativeCallForegroundServicePort(this.callBridge);
@@ -66,6 +70,7 @@ class PlatformServices {
   final PipBridge pip;
   final SoundFxService soundFx;
   final VoiceNoteRecorder voiceRecorder;
+  final BeRealCameraBridge beRealCamera;
   late final NotificationBridge notifications;
 
   late final NativeCallForegroundServicePort callServicePort;

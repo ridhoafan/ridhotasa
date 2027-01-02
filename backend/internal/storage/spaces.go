@@ -272,17 +272,17 @@ func (s *Store) DeleteChecklistItem(ctx context.Context, id int64) error {
 // GetCoupleMeta returns the singleton couple_meta row.
 func (s *Store) GetCoupleMeta(ctx context.Context) (CoupleMeta, error) {
 	var m CoupleMeta
-	var anniv, locketMedia sql.NullString
+	var anniv, locketMedia, locketSecMedia sql.NullString
 	var nextMeetup, noteBy, noteAt, locketSender, locketSent sql.NullInt64
 	err := s.readDB.QueryRowContext(ctx, `
 		SELECT anniversary_date, next_meetup_at, next_meetup_label,
 		       pinned_note, pinned_note_by, pinned_note_at,
-		       locket_media_id, locket_caption, locket_sender_id, locket_sent_at, updated_at
+		       locket_media_id, locket_secondary_media_id, locket_caption, locket_sender_id, locket_sent_at, updated_at
 		FROM couple_meta WHERE id = 1
 	`).Scan(
 		&anniv, &nextMeetup, &m.NextMeetupLabel,
 		&m.PinnedNote, &noteBy, &noteAt,
-		&locketMedia, &m.LocketCaption, &locketSender, &locketSent, &m.UpdatedAt,
+		&locketMedia, &locketSecMedia, &m.LocketCaption, &locketSender, &locketSent, &m.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CoupleMeta{UpdatedAt: nowMs()}, nil
@@ -309,6 +309,10 @@ func (s *Store) GetCoupleMeta(ctx context.Context) (CoupleMeta, error) {
 	if locketMedia.Valid && locketMedia.String != "" {
 		v := locketMedia.String
 		m.LocketMediaID = &v
+	}
+	if locketSecMedia.Valid && locketSecMedia.String != "" {
+		v := locketSecMedia.String
+		m.LocketSecondaryMediaID = &v
 	}
 	if locketSender.Valid {
 		v := locketSender.Int64
@@ -383,8 +387,24 @@ func (s *Store) UpdateCoupleMeta(ctx context.Context, in UpdateCoupleMetaInput) 
 // UpdateLocketPhoto sets the active Locket-style home screen widget photo & caption
 // and appends an entry to locket_history atomically.
 func (s *Store) UpdateLocketPhoto(ctx context.Context, mediaID, caption string, senderID int64) (CoupleMeta, error) {
+	return s.UpdateLocketPhotoWithSecondary(ctx, mediaID, nil, caption, senderID)
+}
+
+// UpdateLocketPhotoWithSecondary sets the active Locket photo (with optional BeReal secondary_media_id)
+// and appends an entry to locket_history atomically (v1.3.0).
+func (s *Store) UpdateLocketPhotoWithSecondary(ctx context.Context, mediaID string, secondaryMediaID *string, caption string, senderID int64) (CoupleMeta, error) {
 	if _, err := s.GetMediaByID(ctx, mediaID); err != nil {
 		return CoupleMeta{}, err
+	}
+	if secondaryMediaID != nil && strings.TrimSpace(*secondaryMediaID) == "" {
+		secondaryMediaID = nil
+	}
+	if secondaryMediaID != nil {
+		trimmed := strings.TrimSpace(*secondaryMediaID)
+		if _, err := s.GetMediaByID(ctx, trimmed); err != nil {
+			return CoupleMeta{}, err
+		}
+		secondaryMediaID = &trimmed
 	}
 	now := nowMs()
 	caption = strings.TrimSpace(caption)
@@ -397,15 +417,15 @@ func (s *Store) UpdateLocketPhoto(ctx context.Context, mediaID, caption string, 
 
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE couple_meta
-		SET locket_media_id = ?, locket_caption = ?, locket_sender_id = ?, locket_sent_at = ?, updated_at = ?
+		SET locket_media_id = ?, locket_secondary_media_id = ?, locket_caption = ?, locket_sender_id = ?, locket_sent_at = ?, updated_at = ?
 		WHERE id = 1
-	`, mediaID, caption, senderID, now, now); err != nil {
+	`, mediaID, secondaryMediaID, caption, senderID, now, now); err != nil {
 		return CoupleMeta{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO locket_history (media_id, caption, sender_id, created_at)
-		VALUES (?, ?, ?, ?)
-	`, mediaID, caption, senderID, now); err != nil {
+		INSERT INTO locket_history (media_id, secondary_media_id, caption, sender_id, created_at)
+		VALUES (?, ?, ?, ?, ?)
+	`, mediaID, secondaryMediaID, caption, senderID, now); err != nil {
 		return CoupleMeta{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -416,7 +436,12 @@ func (s *Store) UpdateLocketPhoto(ctx context.Context, mediaID, caption string, 
 
 // SaveLocketPhoto is an alias for UpdateLocketPhoto.
 func (s *Store) SaveLocketPhoto(ctx context.Context, mediaID, caption string, senderID int64) (CoupleMeta, error) {
-	return s.UpdateLocketPhoto(ctx, mediaID, caption, senderID)
+	return s.UpdateLocketPhotoWithSecondary(ctx, mediaID, nil, caption, senderID)
+}
+
+// SaveLocketPhotoWithSecondary is an alias for UpdateLocketPhotoWithSecondary.
+func (s *Store) SaveLocketPhotoWithSecondary(ctx context.Context, mediaID string, secondaryMediaID *string, caption string, senderID int64) (CoupleMeta, error) {
+	return s.UpdateLocketPhotoWithSecondary(ctx, mediaID, secondaryMediaID, caption, senderID)
 }
 
 // GetWidgetSnapshot builds the unified WidgetSnapshotResponse for Android Home Widget + header.
@@ -463,6 +488,15 @@ func (s *Store) GetWidgetSnapshot(ctx context.Context, viewerUserID int64, partn
 			Caption:  meta.LocketCaption,
 			SenderID: senderID,
 			SentAt:   sentAt,
+		}
+		if meta.LocketSecondaryMediaID != nil && *meta.LocketSecondaryMediaID != "" {
+			secID := *meta.LocketSecondaryMediaID
+			locket.SecondaryMediaID = secID
+			locket.SecondaryURL = "/api/media/" + secID
+			if rec2, err := s.GetMediaByID(ctx, secID); err == nil && rec2.ThumbPath != nil && *rec2.ThumbPath != "" {
+				tu2 := "/api/media/" + secID + "/thumb"
+				locket.SecondaryThumbURL = &tu2
+			}
 		}
 	}
 

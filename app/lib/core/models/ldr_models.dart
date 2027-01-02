@@ -8,6 +8,9 @@ class LocketPhoto {
     required this.mediaId,
     required this.url,
     this.thumbUrl,
+    this.secondaryMediaId,
+    this.secondaryUrl,
+    this.secondaryThumbUrl,
     required this.caption,
     required this.senderId,
     required this.sentAt,
@@ -16,15 +19,31 @@ class LocketPhoto {
   final String mediaId;
   final String url;
   final String? thumbUrl;
+  final String? secondaryMediaId;
+  final String? secondaryUrl;
+  final String? secondaryThumbUrl;
   final String caption;
   final int senderId;
   final int sentAt;
 
+  bool get isBeReal =>
+      (secondaryUrl != null && secondaryUrl!.isNotEmpty) ||
+      (secondaryMediaId != null && secondaryMediaId!.isNotEmpty);
+
   factory LocketPhoto.fromJson(Map<String, dynamic> json) {
+    final secId = json['secondary_media_id'] as String?;
+    final secUrl = (json['secondary_url'] as String?) ??
+        (secId != null && secId.isNotEmpty ? '/api/media/$secId' : null);
+    final secThumb = (json['secondary_thumb_url'] as String?) ??
+        (secId != null && secId.isNotEmpty ? '/api/media/$secId/thumb' : null);
     return LocketPhoto(
       mediaId: json['media_id'] as String,
       url: json['url'] as String,
       thumbUrl: json['thumb_url'] as String?,
+      secondaryMediaId: (secId != null && secId.isNotEmpty) ? secId : null,
+      secondaryUrl: (secUrl != null && secUrl.isNotEmpty) ? secUrl : null,
+      secondaryThumbUrl:
+          (secThumb != null && secThumb.isNotEmpty) ? secThumb : null,
       caption: (json['caption'] as String?) ?? '',
       senderId: (json['sender_id'] as num).toInt(),
       sentAt: (json['sent_at'] as num?)?.toInt() ?? 0,
@@ -35,6 +54,12 @@ class LocketPhoto {
         'media_id': mediaId,
         'url': url,
         'thumb_url': thumbUrl,
+        if (secondaryMediaId != null && secondaryMediaId!.isNotEmpty)
+          'secondary_media_id': secondaryMediaId,
+        if (secondaryUrl != null && secondaryUrl!.isNotEmpty)
+          'secondary_url': secondaryUrl,
+        if (secondaryThumbUrl != null && secondaryThumbUrl!.isNotEmpty)
+          'secondary_thumb_url': secondaryThumbUrl,
         'caption': caption,
         'sender_id': senderId,
         'sent_at': sentAt,
@@ -47,13 +72,25 @@ class LocketPhoto {
           mediaId == other.mediaId &&
           url == other.url &&
           thumbUrl == other.thumbUrl &&
+          secondaryMediaId == other.secondaryMediaId &&
+          secondaryUrl == other.secondaryUrl &&
+          secondaryThumbUrl == other.secondaryThumbUrl &&
           caption == other.caption &&
           senderId == other.senderId &&
           sentAt == other.sentAt;
 
   @override
-  int get hashCode =>
-      Object.hash(mediaId, url, thumbUrl, caption, senderId, sentAt);
+  int get hashCode => Object.hash(
+        mediaId,
+        url,
+        thumbUrl,
+        secondaryMediaId,
+        secondaryUrl,
+        secondaryThumbUrl,
+        caption,
+        senderId,
+        sentAt,
+      );
 }
 
 class WidgetSnapshotResponse {
@@ -119,6 +156,9 @@ class LocketHistoryItem {
     required this.mediaId,
     required this.url,
     this.thumbUrl,
+    this.secondaryMediaId,
+    this.secondaryUrl,
+    this.secondaryThumbUrl,
     required this.caption,
     required this.senderId,
     required this.createdAt,
@@ -128,12 +168,24 @@ class LocketHistoryItem {
   final String mediaId;
   final String url;
   final String? thumbUrl;
+  final String? secondaryMediaId;
+  final String? secondaryUrl;
+  final String? secondaryThumbUrl;
   final String caption;
   final int senderId;
   final int createdAt;
 
+  bool get isBeReal =>
+      (secondaryUrl != null && secondaryUrl!.isNotEmpty) ||
+      (secondaryMediaId != null && secondaryMediaId!.isNotEmpty);
+
   factory LocketHistoryItem.fromJson(Map<String, dynamic> json) {
     final mediaId = (json['media_id'] as String?) ?? '';
+    final secId = json['secondary_media_id'] as String?;
+    final secUrl = (json['secondary_url'] as String?) ??
+        (secId != null && secId.isNotEmpty ? '/api/media/$secId' : null);
+    final secThumb = (json['secondary_thumb_url'] as String?) ??
+        (secId != null && secId.isNotEmpty ? '/api/media/$secId/thumb' : null);
     return LocketHistoryItem(
       id: (json['id'] as num?)?.toInt() ?? 0,
       mediaId: mediaId,
@@ -141,6 +193,10 @@ class LocketHistoryItem {
           (mediaId.isNotEmpty ? '/api/media/$mediaId' : ''),
       thumbUrl: (json['thumb_url'] as String?) ??
           (mediaId.isNotEmpty ? '/api/media/$mediaId/thumb' : null),
+      secondaryMediaId: (secId != null && secId.isNotEmpty) ? secId : null,
+      secondaryUrl: (secUrl != null && secUrl.isNotEmpty) ? secUrl : null,
+      secondaryThumbUrl:
+          (secThumb != null && secThumb.isNotEmpty) ? secThumb : null,
       caption: (json['caption'] as String?) ?? '',
       senderId: (json['sender_id'] as num?)?.toInt() ?? 0,
       createdAt: (json['created_at'] as num?)?.toInt() ??
@@ -154,6 +210,12 @@ class LocketHistoryItem {
         'media_id': mediaId,
         'url': url,
         'thumb_url': thumbUrl,
+        if (secondaryMediaId != null && secondaryMediaId!.isNotEmpty)
+          'secondary_media_id': secondaryMediaId,
+        if (secondaryUrl != null && secondaryUrl!.isNotEmpty)
+          'secondary_url': secondaryUrl,
+        if (secondaryThumbUrl != null && secondaryThumbUrl!.isNotEmpty)
+          'secondary_thumb_url': secondaryThumbUrl,
         'caption': caption,
         'sender_id': senderId,
         'created_at': createdAt,
@@ -167,13 +229,60 @@ class LocketHistoryItem {
           mediaId == other.mediaId &&
           url == other.url &&
           thumbUrl == other.thumbUrl &&
+          secondaryMediaId == other.secondaryMediaId &&
+          secondaryUrl == other.secondaryUrl &&
+          secondaryThumbUrl == other.secondaryThumbUrl &&
           caption == other.caption &&
           senderId == other.senderId &&
           createdAt == other.createdAt;
 
   @override
-  int get hashCode =>
-      Object.hash(id, mediaId, url, thumbUrl, caption, senderId, createdAt);
+  int get hashCode => Object.hash(
+        id,
+        mediaId,
+        url,
+        thumbUrl,
+        secondaryMediaId,
+        secondaryUrl,
+        secondaryThumbUrl,
+        caption,
+        senderId,
+        createdAt,
+      );
+}
+
+class BeRealPromptPayload {
+  const BeRealPromptPayload({
+    required this.senderId,
+    required this.senderName,
+    required this.message,
+    required this.expiresAt,
+    required this.createdAt,
+  });
+
+  final int senderId;
+  final String senderName;
+  final String message;
+  final int expiresAt;
+  final int createdAt;
+
+  factory BeRealPromptPayload.fromJson(Map<String, dynamic> json) {
+    return BeRealPromptPayload(
+      senderId: (json['sender_id'] as num?)?.toInt() ?? 0,
+      senderName: (json['sender_name'] as String?) ?? '',
+      message: (json['message'] as String?) ?? 'Waktunya BeReal! 📸',
+      expiresAt: (json['expires_at'] as num?)?.toInt() ?? 0,
+      createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'sender_id': senderId,
+        'sender_name': senderName,
+        'message': message,
+        'expires_at': expiresAt,
+        'created_at': createdAt,
+      };
 }
 
 class CoupleMilestone {

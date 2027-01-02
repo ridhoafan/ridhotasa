@@ -18,6 +18,8 @@ class NotificationBridge {
         _openChatController.add(channelId);
       } else if (kind == 'widget_action_open_locket') {
         _openLocketController.add(null);
+      } else if (kind == 'notif_action_open_bereal') {
+        _openBeRealController.add(null);
       }
     });
   }
@@ -27,9 +29,11 @@ class NotificationBridge {
   StreamSubscription<Map<String, dynamic>>? _eventSub;
   final StreamController<String> _openChatController = StreamController<String>.broadcast();
   final StreamController<void> _openLocketController = StreamController<void>.broadcast();
+  final StreamController<void> _openBeRealController = StreamController<void>.broadcast();
 
   Stream<String> get onOpenChatRequested => _openChatController.stream;
   Stream<void> get onOpenLocketRequested => _openLocketController.stream;
+  Stream<void> get onOpenBeRealRequested => _openBeRealController.stream;
 
   String _chatSoundPreset = 'pop'; // pop | chime | bell | silent
   String _ringtonePreset = 'cozy'; // cozy | piano | system
@@ -215,6 +219,33 @@ class NotificationBridge {
     }
   }
 
+  Future<void> showBeRealPromptNotification({
+    required String senderName,
+    String message = 'Waktunya BeReal berdua! Foto sekarang yuk',
+    bool isAppForeground = false,
+    VoidCallback? onDesktopClick,
+  }) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      if (!isAppForeground) {
+        await NativeChannel.invoke<void>('showBeRealPromptNotification', {
+          'sender_name': senderName,
+          'message': message,
+          'vibrate': _vibrationEnabled,
+        });
+      }
+      return;
+    }
+
+    if (_windowsDesktop.isSupported && !_windowsDesktop.isWindowFocused) {
+      await _soundFx.playKangen();
+      await _windowsDesktop.showDesktopToast(
+        title: '$senderName ngajak BeReal!',
+        body: message,
+        onClick: onDesktopClick,
+      );
+    }
+  }
+
   Future<void> clearChatNotifications(String channelId) async {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       await NativeChannel.invoke<void>('clearChatNotifications', {
@@ -227,5 +258,6 @@ class NotificationBridge {
     _eventSub?.cancel();
     _openChatController.close();
     _openLocketController.close();
+    _openBeRealController.close();
   }
 }

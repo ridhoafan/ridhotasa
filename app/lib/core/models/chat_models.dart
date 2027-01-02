@@ -260,6 +260,7 @@ class Message {
     required this.kind,
     required this.body,
     this.media,
+    this.secondaryMedia,
     required this.isPinned,
     required this.reactions,
     required this.createdAt,
@@ -274,13 +275,17 @@ class Message {
   final String kind;
   final String body;
   final MediaAttachment? media;
+  final MediaAttachment? secondaryMedia;
   final bool isPinned;
   final List<ReactionSummary> reactions;
   final int createdAt;
   final int? editedAt;
 
+  bool get isBeReal => media != null && secondaryMedia != null;
+
   factory Message.fromJson(Map<String, dynamic> json) {
     final mediaJson = json['media'];
+    final secondaryMediaJson = json['secondary_media'];
     return Message(
       id: (json['id'] as num).toInt(),
       channelId: json['channel_id'] as String,
@@ -291,6 +296,9 @@ class Message {
       body: (json['body'] as String?) ?? '',
       media: mediaJson is Map<String, dynamic>
           ? MediaAttachment.fromJson(mediaJson)
+          : null,
+      secondaryMedia: secondaryMediaJson is Map<String, dynamic>
+          ? MediaAttachment.fromJson(secondaryMediaJson)
           : null,
       isPinned: (json['is_pinned'] as bool?) ?? false,
       reactions: (json['reactions'] as List<dynamic>? ?? const [])
@@ -310,6 +318,7 @@ class Message {
         'kind': kind,
         'body': body,
         'media': media?.toJson(),
+        if (secondaryMedia != null) 'secondary_media': secondaryMedia!.toJson(),
         'is_pinned': isPinned,
         'reactions': reactions.map((r) => r.toJson()).toList(growable: false),
         'created_at': createdAt,
@@ -322,6 +331,7 @@ class Message {
     List<ReactionSummary>? reactions,
     int? editedAt,
     Object? albumId = _msgSentinel,
+    Object? secondaryMedia = _msgSentinel,
   }) {
     return Message(
       id: id,
@@ -334,6 +344,9 @@ class Message {
       kind: kind,
       body: body ?? this.body,
       media: media,
+      secondaryMedia: identical(secondaryMedia, _msgSentinel)
+          ? this.secondaryMedia
+          : secondaryMedia as MediaAttachment?,
       isPinned: isPinned ?? this.isPinned,
       reactions: reactions ?? this.reactions,
       createdAt: createdAt,

@@ -6,12 +6,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../platform/bereal_camera_bridge.dart';
 import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
+import 'bereal_preview_screen.dart';
 import 'photo_editor_screen.dart';
 
-typedef SendLocketCallback = Future<void> Function(File file, String caption);
+typedef SendLocketCallback = Future<void> Function(
+  File file,
+  String caption, {
+  File? secondaryFile,
+});
 
 /// Opens Camera or Gallery -> [PhotoEditorScreen] (1:1 locked) -> sends Locket directly!
 Future<bool> launchQuickLocketFlow(
@@ -44,16 +50,23 @@ Future<bool> launchQuickLocketFlow(
   return true;
 }
 
-/// Locket photo sheet: 1-tap Camera ("Jepret Locket") or Gallery -> 1:1 Photo Editor -> send.
+/// Locket + BeReal Dual-Camera photo sheet:
+/// - **BeReal 2 Kamera** (Android CameraX ConcurrentCamera + auto fallback)
+/// - **Jepret Locket** (1-kamera) or **Pilih dari Galeri** -> IG×WA Studio
+/// - **Ajak BeReal!** (audible prompt notification to partner)
 class LocketSendSheet extends StatefulWidget {
   const LocketSendSheet({
     super.key,
     required this.partnerName,
     required this.onSendLocket,
+    this.beRealCamera,
+    this.onSendBeRealPrompt,
   });
 
   final String partnerName;
   final SendLocketCallback onSendLocket;
+  final BeRealCameraBridge? beRealCamera;
+  final Future<void> Function()? onSendBeRealPrompt;
 
   @override
   State<LocketSendSheet> createState() => _LocketSendSheetState();
@@ -94,6 +107,42 @@ class _LocketSendSheetState extends State<LocketSendSheet> {
     }
   }
 
+  Future<void> _captureBeReal() async {
+    final bridge = widget.beRealCamera;
+    if (_busy || bridge == null) return;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final res = await launchBeRealCaptureFlow(
+        context,
+        cameraBridge: bridge,
+        mode: PhotoEditorMode.locket,
+        submitLabel: 'Kirim Locket',
+        captionHint: 'Lagi ngapain sekarang?',
+      );
+      if (res != null) {
+        await widget.onSendLocket(
+          res.primaryFile,
+          res.caption,
+          secondaryFile: res.secondaryFile,
+        );
+        if (mounted) Navigator.of(context).pop(true);
+        return;
+      }
+      if (mounted) setState(() => _busy = false);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Gagal mengirim BeReal Locket. Coba lagi sebentar ya.';
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -114,14 +163,14 @@ class _LocketSendSheetState extends State<LocketSendSheet> {
             ),
             SizedBox(height: s.xs),
             Text(
-              'Foto akan otomatis dipotong 1:1, bisa dicoret atau ditambah stiker, lalu tampil langsung di layar depan HP pasanganmu.',
+              'Jepret BeReal 2 kamera atau 1 foto, poles di Studio, lalu tampil langsung di layar depan HP pasanganmu.',
               style: t.bodySm,
             ),
             SizedBox(height: s.md),
             Center(
               child: SizedBox(
-                width: 120,
-                height: 108,
+                width: 112,
+                height: 100,
                 child: CustomPaint(
                   painter: EmptyScenePainter(
                     kind: EmptyMascotKind.locket,
@@ -139,24 +188,56 @@ class _LocketSendSheetState extends State<LocketSendSheet> {
               ),
             ],
             SizedBox(height: s.md),
-            if (isMobile) ...[
+            if (isMobile && widget.beRealCamera != null) ...[
               FilledButton.icon(
+                onPressed: _busy ? null : _captureBeReal,
+                icon: const Icon(Icons.flip_camera_android_rounded, size: 19),
+                label: Text(
+                  _busy ? 'Mengirim...' : AppCopy.beRealCaptureCta,
+                ),
+              ),
+              SizedBox(height: s.xs),
+            ],
+            if (isMobile) ...[
+              OutlinedButton.icon(
                 onPressed: _busy ? null : () => _pickAndEdit(ImageSource.camera),
                 icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                label: Text(_busy ? 'Mengirim...' : 'Jepret Locket'),
+                label: const Text('Jepret Locket (1 Kamera)'),
               ),
               SizedBox(height: s.xs),
               OutlinedButton.icon(
-                onPressed: _busy ? null : () => _pickAndEdit(ImageSource.gallery),
+                onPressed:
+                    _busy ? null : () => _pickAndEdit(ImageSource.gallery),
                 icon: const Icon(Icons.photo_library_outlined, size: 18),
                 label: const Text('Pilih dari Galeri'),
               ),
             ] else
               FilledButton.icon(
-                onPressed: _busy ? null : () => _pickAndEdit(ImageSource.gallery),
+                onPressed:
+                    _busy ? null : () => _pickAndEdit(ImageSource.gallery),
                 icon: const Icon(Icons.photo_library_outlined, size: 18),
                 label: Text(_busy ? 'Mengirim...' : 'Pilih Foto Locket'),
               ),
+            if (widget.onSendBeRealPrompt != null) ...[
+              SizedBox(height: s.xs),
+              TextButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        HapticFeedback.lightImpact();
+                        Navigator.of(context).pop(false);
+                        await widget.onSendBeRealPrompt!.call();
+                      },
+                icon: Icon(
+                  Icons.notifications_active_outlined,
+                  size: 18,
+                  color: c.accentPrimary,
+                ),
+                label: Text(
+                  '${AppCopy.beRealPromptCta} (Panggil ${widget.partnerName})',
+                ),
+              ),
+            ],
           ],
         ),
       ),

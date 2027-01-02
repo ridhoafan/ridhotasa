@@ -171,8 +171,9 @@ func (s *Server) handleUpdateCoupleMeta(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleSendLocket(w http.ResponseWriter, r *http.Request) {
 	claims := claimsFromCtx(r.Context())
 	var req struct {
-		MediaID string `json:"media_id"`
-		Caption string `json:"caption"`
+		MediaID          string  `json:"media_id"`
+		SecondaryMediaID *string `json:"secondary_media_id"`
+		Caption          string  `json:"caption"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
@@ -183,7 +184,7 @@ func (s *Server) handleSendLocket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "media_id wajib diisi")
 		return
 	}
-	if _, err := s.store.UpdateLocketPhoto(r.Context(), req.MediaID, req.Caption, claims.UserID); err != nil {
+	if _, err := s.store.UpdateLocketPhotoWithSecondary(r.Context(), req.MediaID, req.SecondaryMediaID, req.Caption, claims.UserID); err != nil {
 		writeStoreError(w, err)
 		return
 	}
@@ -206,13 +207,19 @@ func (s *Server) handleSendLocket(w http.ResponseWriter, r *http.Request) {
 		if snap.LocketPhoto.ThumbURL != nil {
 			thumbURL = *snap.LocketPhoto.ThumbURL
 		}
+		secThumbURL := ""
+		if snap.LocketPhoto.SecondaryThumbURL != nil {
+			secThumbURL = *snap.LocketPhoto.SecondaryThumbURL
+		}
 		lp := push.LocketPushPayload{
-			MediaID:    snap.LocketPhoto.MediaID,
-			URL:        snap.LocketPhoto.URL,
-			ThumbURL:   thumbURL,
-			Caption:    snap.LocketPhoto.Caption,
-			SenderName: senderName,
-			SentAtMs:   snap.LocketPhoto.SentAt,
+			MediaID:           snap.LocketPhoto.MediaID,
+			URL:               snap.LocketPhoto.URL,
+			ThumbURL:          thumbURL,
+			SecondaryMediaID:  snap.LocketPhoto.SecondaryMediaID,
+			SecondaryThumbURL: secThumbURL,
+			Caption:           snap.LocketPhoto.Caption,
+			SenderName:        senderName,
+			SentAtMs:          snap.LocketPhoto.SentAt,
 		}
 		go func() {
 			pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -398,6 +405,58 @@ func (s *Server) handleSendNudge(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	writeJSON(w, http.StatusOK, nudge)
+}
+
+func (s *Server) handleBeRealPrompt(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFromCtx(r.Context())
+	if !s.beRealLimiter.Allow(fmt.Sprintf("bereal:%d", claims.UserID)) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Tunggu sebentar ya sebelum ajak BeReal lagi")
+		return
+	}
+	var req struct {
+		Message string `json:"message"`
+	}
+	_ = decodeJSON(w, r, &req)
+	msg := strings.TrimSpace(req.Message)
+	if msg == "" {
+		msg = "Waktunya BeReal bareng! Ambil foto sekarang"
+	}
+	if len(msg) > 160 {
+		msg = msg[:160]
+	}
+
+	senderName := "Pasanganmu"
+	if u, err := s.store.GetUserByID(r.Context(), claims.UserID); err == nil {
+		senderName = u.DisplayName
+	}
+
+	now := time.Now()
+	createdAt := now.UnixMilli()
+	expiresAt := now.Add(2 * time.Minute).UnixMilli()
+	payload := map[string]any{
+		"sender_id":   claims.UserID,
+		"sender_name": senderName,
+		"message":     msg,
+		"expires_at":  expiresAt,
+		"created_at":  createdAt,
+	}
+
+	partnerID := partnerIDOf(claims.UserID)
+	s.broadcastToUser(partnerID, "bereal.prompt", payload)
+
+	go func() {
+		pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.push.SendBeRealPrompt(pctx, partnerID, push.BeRealPromptPayload{
+			SenderID:   claims.UserID,
+			SenderName: senderName,
+			Message:    msg,
+			ExpiresAt:  expiresAt,
+			CreatedAt:  createdAt,
+		})
+	}()
+
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) pushWidgetUpdate(ctx context.Context, targetUserID int64) {

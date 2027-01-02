@@ -146,9 +146,19 @@ class AppCopy {
   static String searchPlaceholder(String channelName) =>
       'Cari pesan di #$channelName...';
 
-  // Photo Editor v1.2.0
+  // Photo Editor v1.2.0 + v1.3.0 IG Stories Studio & BeReal Dual-Camera
   static const String cropHint = 'Geser sudut bingkai untuk atur ukuran foto';
   static const String trashDropHint = 'Lepas di sini untuk hapus';
+  static const String beRealCaptureCta = 'BeReal 2 Kamera';
+  static const String beRealPromptCta = 'Ajak BeReal!';
+  static const String beRealDefaultPrompt =
+      'Waktunya BeReal! Jepret kamera depan dan belakang sekarang.';
+  static const String beRealPromptSentToast =
+      'Ajakan BeReal terkirim ke pasanganmu!';
+  static const String beRealSwapHint =
+      'Ketuk foto kecil untuk tukar kamera, tahan untuk menyembunyikan.';
+  static const String beRealDesktopHint =
+      'Kamera ganda tersedia di Android. Pilih foto dari galeri di PC.';
 
   // Theme & Sound Studio v1.2.0
   static const String studioTitle = 'Profil & Studio Kustomisasi';

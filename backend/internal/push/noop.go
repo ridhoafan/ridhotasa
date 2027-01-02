@@ -90,7 +90,7 @@ func (n *NoopNotifier) SendWidgetSync(_ context.Context, targetUserID int64, p W
 }
 
 func (n *NoopNotifier) SendLocketPhoto(_ context.Context, targetUserID int64, p LocketPushPayload) error {
-	return n.record(targetUserID, "locket_photo", "3600s", map[string]string{
+	data := map[string]string{
 		"type":        "locket_photo",
 		"media_id":    p.MediaID,
 		"url":         p.URL,
@@ -98,6 +98,22 @@ func (n *NoopNotifier) SendLocketPhoto(_ context.Context, targetUserID int64, p 
 		"caption":     p.Caption,
 		"sender_name": p.SenderName,
 		"sent_at_ms":  strconv.FormatInt(p.SentAtMs, 10),
+	}
+	if p.SecondaryMediaID != "" {
+		data["secondary_media_id"] = p.SecondaryMediaID
+		data["secondary_thumb_url"] = p.SecondaryThumbURL
+	}
+	return n.record(targetUserID, "locket_photo", "3600s", data)
+}
+
+func (n *NoopNotifier) SendBeRealPrompt(_ context.Context, targetUserID int64, p BeRealPromptPayload) error {
+	return n.record(targetUserID, "bereal_prompt", "180s", map[string]string{
+		"type":        "bereal_prompt",
+		"sender_id":   strconv.FormatInt(p.SenderID, 10),
+		"sender_name": p.SenderName,
+		"message":     p.Message,
+		"expires_at":  strconv.FormatInt(p.ExpiresAt, 10),
+		"created_at":  strconv.FormatInt(p.CreatedAt, 10),
 	})
 }
 

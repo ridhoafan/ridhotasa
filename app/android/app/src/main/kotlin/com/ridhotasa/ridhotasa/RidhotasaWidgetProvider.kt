@@ -130,6 +130,7 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                 val nextMeetupLabel = safeString(all, "next_meetup_label", "")
                 val locketCaption = safeString(all, "locket_caption", "")
                 val locketPhotoPath = safeString(all, "locket_photo_path", "")
+                val secondaryPhotoPath = safeString(all, "locket_secondary_photo_path", "")
                 val moodEmoji = safeString(all, "partner_mood_emoji", "")
                 val moodLabel = safeString(all, "partner_mood_label", "")
 
@@ -167,7 +168,14 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                             R.id.widget_polaroid_tag,
                             if (moodEmoji.isNotBlank()) "$moodEmoji $partnerName" else partnerName
                         )
-                        val bmp = decodeAndRoundBitmap(locketPhotoPath, 320, 320, 24f)
+                        val bmp = decodeAndCompositeBeReal(
+                            locketPhotoPath,
+                            secondaryPhotoPath,
+                            320,
+                            320,
+                            24f,
+                            topOffsetPx = 14f
+                        )
                         if (bmp != null) {
                             views.setImageViewBitmap(R.id.widget_locket_image, bmp)
                             views.setViewVisibility(R.id.widget_locket_image, View.VISIBLE)
@@ -206,7 +214,14 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                         }
                         views.setTextViewText(R.id.widget_status_pill, pillText)
 
-                        val bmp = decodeAndRoundBitmap(locketPhotoPath, bmpW, bmpH, 48f)
+                        val bmp = decodeAndCompositeBeReal(
+                            locketPhotoPath,
+                            secondaryPhotoPath,
+                            bmpW,
+                            bmpH,
+                            48f,
+                            topOffsetPx = (bmpH * 0.16f).coerceIn(58f, 88f)
+                        )
                         if (bmp != null) {
                             views.setImageViewBitmap(R.id.widget_locket_image, bmp)
                             views.setViewVisibility(R.id.widget_locket_image, View.VISIBLE)
@@ -309,10 +324,74 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
         }
 
         /**
-         * Decodes and center-crops [path] onto a rounded-corner ARGB_8888 bitmap
-         * using `BitmapShader` — works cleanly across every OEM Android launcher
-         * with zero `clipToOutline` RemoteViews crashes.
+         * Decodes primary Locket photo into a rounded-corner ARGB_8888 bitmap and,
+         * when a BeReal secondary selfie photo exists, composites a crisp rounded
+         * inset (~30% width, 3:4 portrait, light border) directly onto the Canvas.
          */
+        private fun decodeAndCompositeBeReal(
+            primaryPath: String,
+            secondaryPath: String,
+            targetW: Int,
+            targetH: Int,
+            cornerRadiusPx: Float,
+            topOffsetPx: Float
+        ): Bitmap? {
+            val base = decodeAndRoundBitmap(primaryPath, targetW, targetH, cornerRadiusPx)
+                ?: return null
+            if (secondaryPath.isBlank()) return base
+
+            val insetW = (targetW * 0.30f).toInt().coerceAtLeast(72)
+            val insetH = (insetW * 4f / 3f).toInt().coerceAtMost((targetH * 0.48f).toInt())
+            val insetRadius = (insetW * 0.16f).coerceIn(12f, 22f)
+            val secondaryBmp = decodeAndRoundBitmap(secondaryPath, insetW, insetH, insetRadius)
+                ?: return base
+
+            return try {
+                val canvas = Canvas(base)
+                val left = (targetW * 0.045f)
+                val top = topOffsetPx.coerceAtMost(targetH - insetH - 16f)
+                val borderW = (targetW * 0.008f).coerceIn(3f, 5f)
+
+                val borderRect = RectF(
+                    left - borderW,
+                    top - borderW,
+                    left + insetW + borderW,
+                    top + insetH + borderW
+                )
+                val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.argb(120, 0, 0, 0)
+                }
+                canvas.drawRoundRect(
+                    RectF(
+                        borderRect.left,
+                        borderRect.top + 3f,
+                        borderRect.right,
+                        borderRect.bottom + 3f
+                    ),
+                    insetRadius + borderW,
+                    insetRadius + borderW,
+                    shadowPaint
+                )
+
+                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.parseColor("#FFFDF9")
+                }
+                canvas.drawRoundRect(
+                    borderRect,
+                    insetRadius + borderW,
+                    insetRadius + borderW,
+                    borderPaint
+                )
+
+                canvas.drawBitmap(secondaryBmp, left, top, null)
+                secondaryBmp.recycle()
+                base
+            } catch (_: Throwable) {
+                secondaryBmp.recycle()
+                base
+            }
+        }
+
         private fun decodeAndRoundBitmap(
             path: String,
             targetW: Int,

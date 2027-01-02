@@ -5,9 +5,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models/models.dart';
+import '../../platform/bereal_camera_bridge.dart';
 import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
+import '../widgets/bereal_photo_card.dart';
+import '../widgets/bereal_preview_screen.dart';
 import '../widgets/ldr_delights_widgets.dart';
 import '../widgets/photo_editor_screen.dart';
 import '../widgets/photo_lightbox.dart';
@@ -328,6 +331,8 @@ class MemoriesView extends StatelessWidget {
     required this.onMoveToAlbum,
     required this.onAddMoment,
     required this.onOpenLocket,
+    this.beRealCamera,
+    this.onSendBeRealPrompt,
   });
 
   final List<Message> moments;
@@ -343,9 +348,15 @@ class MemoriesView extends StatelessWidget {
   final Future<void> Function(String title) onCreateAlbum;
   final Future<void> Function(int albumId) onDeleteAlbum;
   final Future<void> Function(int messageId, int? albumId) onMoveToAlbum;
-  final Future<void> Function(File file, String caption, {int? albumId})
-      onAddMoment;
+  final Future<void> Function(
+    File file,
+    String caption, {
+    File? secondaryFile,
+    int? albumId,
+  }) onAddMoment;
   final VoidCallback onOpenLocket;
+  final BeRealCameraBridge? beRealCamera;
+  final Future<void> Function()? onSendBeRealPrompt;
 
   @override
   Widget build(BuildContext context) {
@@ -379,6 +390,10 @@ class MemoriesView extends StatelessWidget {
                               items: [
                                 LightboxPhotoItem(
                                   url: resolveMediaUrl(locket.url),
+                                  secondaryUrl: locket.secondaryUrl != null &&
+                                          locket.secondaryUrl!.isNotEmpty
+                                      ? resolveMediaUrl(locket.secondaryUrl!)
+                                      : null,
                                   caption: locket.caption,
                                   subtitle: locket.sentAt > 0
                                       ? 'Locket · ${DateFormat('d MMM yyyy, HH:mm').format(DateTime.fromMillisecondsSinceEpoch(locket.sentAt))}'
@@ -392,12 +407,49 @@ class MemoriesView extends StatelessWidget {
                         width: 72,
                         height: 72,
                         child: locket != null
-                            ? Image.network(
-                                resolveMediaUrl(locket.thumbUrl ?? locket.url),
-                                headers: mediaHeaders,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    const CuteGiftMascot(size: 52),
+                            ? Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.network(
+                                    resolveMediaUrl(
+                                      locket.thumbUrl ?? locket.url,
+                                    ),
+                                    headers: mediaHeaders,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) =>
+                                        const CuteGiftMascot(size: 52),
+                                  ),
+                                  if (locket.secondaryUrl != null &&
+                                      locket.secondaryUrl!.isNotEmpty)
+                                    Positioned(
+                                      left: 4,
+                                      top: 4,
+                                      child: Container(
+                                        width: 24,
+                                        height: 30,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(3.5),
+                                          child: Image.network(
+                                            resolveMediaUrl(
+                                              locket.secondaryThumbUrl ??
+                                                  locket.secondaryUrl!,
+                                            ),
+                                            headers: mediaHeaders,
+                                            fit: BoxFit.cover,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               )
                             : ColoredBox(
                                 color: c.bgCanvas,
@@ -434,6 +486,21 @@ class MemoriesView extends StatelessWidget {
                   ),
                 ],
               ),
+              if (onSendBeRealPrompt != null) ...[
+                SizedBox(height: s.xs),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () => onSendBeRealPrompt!(),
+                    icon: Icon(
+                      Icons.flip_camera_android_rounded,
+                      size: 16,
+                      color: c.accentPrimary,
+                    ),
+                    label: const Text(AppCopy.beRealPromptCta),
+                  ),
+                ),
+              ],
 
               // Scrollable Riwayat Locket (Locket History)
               if (locketHistory.isNotEmpty) ...[
@@ -457,6 +524,10 @@ class MemoriesView extends StatelessWidget {
                               .map(
                                 (h) => LightboxPhotoItem(
                                   url: resolveMediaUrl(h.url),
+                                  secondaryUrl: h.secondaryUrl != null &&
+                                          h.secondaryUrl!.isNotEmpty
+                                      ? resolveMediaUrl(h.secondaryUrl!)
+                                      : null,
                                   caption: h.caption,
                                   subtitle: h.createdAt > 0
                                       ? 'Locket · ${DateFormat('d MMM yyyy, HH:mm').format(DateTime.fromMillisecondsSinceEpoch(h.createdAt))}'
@@ -472,15 +543,52 @@ class MemoriesView extends StatelessWidget {
                             children: [
                               ClipRRect(
                                 borderRadius: s.radiusSm,
-                                child: Image.network(
-                                  resolveMediaUrl(item.thumbUrl ?? item.url),
-                                  headers: mediaHeaders,
+                                child: SizedBox(
                                   width: 76,
                                   height: 68,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => ColoredBox(
-                                    color: c.bgCanvas,
-                                    child: const SizedBox(width: 76, height: 68),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Image.network(
+                                        resolveMediaUrl(
+                                          item.thumbUrl ?? item.url,
+                                        ),
+                                        headers: mediaHeaders,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) =>
+                                            ColoredBox(color: c.bgCanvas),
+                                      ),
+                                      if (item.secondaryUrl != null &&
+                                          item.secondaryUrl!.isNotEmpty)
+                                        Positioned(
+                                          left: 4,
+                                          top: 4,
+                                          child: Container(
+                                            width: 22,
+                                            height: 28,
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 1.4,
+                                              ),
+                                            ),
+                                            child: ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(2.6),
+                                              child: Image.network(
+                                                resolveMediaUrl(
+                                                  item.secondaryThumbUrl ??
+                                                      item.secondaryUrl!,
+                                                ),
+                                                headers: mediaHeaders,
+                                                fit: BoxFit.cover,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -616,51 +724,30 @@ class MemoriesView extends StatelessWidget {
                   ),
                   SizedBox(height: s.xs),
                   if (m.media != null)
-                    GestureDetector(
-                      onTap: () {
-                        final photoMoments =
-                            moments.where((x) => x.media != null).toList();
-                        final startIdx =
-                            photoMoments.indexWhere((x) => x.id == m.id);
-                        PhotoLightbox.show(
-                          context,
-                          headers: mediaHeaders,
-                          initialIndex: startIdx < 0 ? 0 : startIdx,
-                          items: photoMoments
-                              .map(
-                                (pm) => LightboxPhotoItem(
-                                  url: resolveMediaUrl(pm.media!.url),
-                                  caption: pm.body,
-                                  subtitle: pm.createdAt > 0
-                                      ? DateFormat('d MMM yyyy, HH:mm').format(
-                                          DateTime.fromMillisecondsSinceEpoch(
-                                            pm.createdAt,
-                                          ),
-                                        )
-                                      : '',
-                                  actionLabel:
-                                      albums.isNotEmpty ? 'Album' : null,
-                                  onAction: albums.isNotEmpty
-                                      ? () =>
-                                          _openMoveToAlbumSheet(context, pm)
-                                      : null,
-                                ),
-                              )
-                              .toList(),
-                        );
-                      },
-                      child: ClipRRect(
-                        borderRadius: s.radiusMd,
-                        child: AspectRatio(
-                          aspectRatio: 16 / 10,
-                          child: Image.network(
-                            resolveMediaUrl(m.media!.url),
+                    m.isBeReal && m.secondaryMedia != null
+                        ? BeRealPhotoCard(
+                            primaryUrl: resolveMediaUrl(m.media!.url),
+                            secondaryUrl:
+                                resolveMediaUrl(m.secondaryMedia!.url),
                             headers: mediaHeaders,
-                            fit: BoxFit.cover,
+                            aspectRatio: 4 / 3,
+                            borderRadius: 12,
+                            onTapMain: () => _openMomentLightbox(context, m),
+                          )
+                        : GestureDetector(
+                            onTap: () => _openMomentLightbox(context, m),
+                            child: ClipRRect(
+                              borderRadius: s.radiusMd,
+                              child: AspectRatio(
+                                aspectRatio: 16 / 10,
+                                child: Image.network(
+                                  resolveMediaUrl(m.media!.url),
+                                  headers: mediaHeaders,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
                   if (m.body.isNotEmpty) ...[
                     SizedBox(height: s.xs),
                     Text(m.body, style: t.bodyMd),
@@ -775,7 +862,84 @@ class MemoriesView extends StatelessWidget {
     );
   }
 
+  void _openMomentLightbox(BuildContext context, Message m) {
+    final photoMoments = moments.where((x) => x.media != null).toList();
+    final startIdx = photoMoments.indexWhere((x) => x.id == m.id);
+    PhotoLightbox.show(
+      context,
+      headers: mediaHeaders,
+      initialIndex: startIdx < 0 ? 0 : startIdx,
+      items: photoMoments
+          .map(
+            (pm) => LightboxPhotoItem(
+              url: resolveMediaUrl(pm.media!.url),
+              secondaryUrl: pm.secondaryMedia != null
+                  ? resolveMediaUrl(pm.secondaryMedia!.url)
+                  : null,
+              caption: pm.body,
+              subtitle: pm.createdAt > 0
+                  ? DateFormat('d MMM yyyy, HH:mm').format(
+                      DateTime.fromMillisecondsSinceEpoch(pm.createdAt),
+                    )
+                  : '',
+              actionLabel: albums.isNotEmpty ? 'Album' : null,
+              onAction: albums.isNotEmpty
+                  ? () => _openMoveToAlbumSheet(context, pm)
+                  : null,
+            ),
+          )
+          .toList(),
+    );
+  }
+
   Future<void> _pickAndEditMoment(BuildContext context) async {
+    final bridge = beRealCamera;
+    if (bridge != null && bridge.isSupported) {
+      final choice = await showModalBottomSheet<String>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: Icon(
+                  Icons.flip_camera_android_rounded,
+                  color: ctx.colors.accentPrimary,
+                ),
+                title: const Text(AppCopy.beRealCaptureCta),
+                subtitle: const Text('Simpan momen 2 kamera ke Album Memori'),
+                onTap: () => Navigator.of(ctx).pop('bereal'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Pilih Foto dari Galeri'),
+                subtitle: const Text('Edit di Studio sebelum disimpan'),
+                onTap: () => Navigator.of(ctx).pop('gallery'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (choice == null || !context.mounted) return;
+      if (choice == 'bereal') {
+        final res = await launchBeRealCaptureFlow(
+          context,
+          cameraBridge: bridge,
+          mode: PhotoEditorMode.chat,
+          submitLabel: 'Simpan Memori',
+          captionHint: 'Tulis sedikit kenangan biar ingat terus...',
+        );
+        if (res == null) return;
+        await onAddMoment(
+          res.primaryFile,
+          res.caption,
+          secondaryFile: res.secondaryFile,
+          albumId: selectedAlbumId,
+        );
+        return;
+      }
+    }
+
     final picker = ImagePicker();
     final picked = await picker.pickImage(
       source: ImageSource.gallery,

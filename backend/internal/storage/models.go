@@ -188,18 +188,19 @@ func (m MediaRecord) ToAttachment() MediaAttachment {
 
 // Message matches contracts/examples/rest_message_response.json.
 type Message struct {
-	ID        int64             `json:"id"`
-	ChannelID string            `json:"channel_id"`
-	SenderID  int64             `json:"sender_id"`
-	ReplyToID *int64            `json:"reply_to_id"`
-	Kind      string            `json:"kind"`
-	Body      string            `json:"body"`
-	Media     *MediaAttachment  `json:"media"`
-	AlbumID   *int64            `json:"album_id,omitempty"`
-	IsPinned  bool              `json:"is_pinned"`
-	Reactions []ReactionSummary `json:"reactions"`
-	CreatedAt int64             `json:"created_at"`
-	EditedAt  *int64            `json:"edited_at"`
+	ID             int64             `json:"id"`
+	ChannelID      string            `json:"channel_id"`
+	SenderID       int64             `json:"sender_id"`
+	ReplyToID      *int64            `json:"reply_to_id"`
+	Kind           string            `json:"kind"`
+	Body           string            `json:"body"`
+	Media          *MediaAttachment  `json:"media"`
+	SecondaryMedia *MediaAttachment  `json:"secondary_media,omitempty"`
+	AlbumID        *int64            `json:"album_id,omitempty"`
+	IsPinned       bool              `json:"is_pinned"`
+	Reactions      []ReactionSummary `json:"reactions"`
+	CreatedAt      int64             `json:"created_at"`
+	EditedAt       *int64            `json:"edited_at"`
 }
 
 // MemoryAlbum represents a curated photo/moment album in # memori.
@@ -216,13 +217,16 @@ type MemoryAlbum struct {
 
 // LocketHistoryItem represents a past or current Locket photo sent to the partner's widget.
 type LocketHistoryItem struct {
-	ID        int64   `json:"id"`
-	MediaID   string  `json:"media_id"`
-	URL       string  `json:"url"`
-	ThumbURL  *string `json:"thumb_url"`
-	Caption   string  `json:"caption"`
-	SenderID  int64   `json:"sender_id"`
-	CreatedAt int64   `json:"created_at"`
+	ID                int64   `json:"id"`
+	MediaID           string  `json:"media_id"`
+	URL               string  `json:"url"`
+	ThumbURL          *string `json:"thumb_url"`
+	SecondaryMediaID  string  `json:"secondary_media_id,omitempty"`
+	SecondaryURL      string  `json:"secondary_url,omitempty"`
+	SecondaryThumbURL *string `json:"secondary_thumb_url,omitempty"`
+	Caption           string  `json:"caption"`
+	SenderID          int64   `json:"sender_id"`
+	CreatedAt         int64   `json:"created_at"`
 }
 
 // CoupleMilestone represents a special countdown or anniversary event (v1.2.0).
@@ -263,12 +267,15 @@ type ChecklistItem struct {
 
 // LocketPhoto matches contracts/openapi.yaml#/components/schemas/LocketPhoto.
 type LocketPhoto struct {
-	MediaID  string  `json:"media_id"`
-	URL      string  `json:"url"`
-	ThumbURL *string `json:"thumb_url"`
-	Caption  string  `json:"caption"`
-	SenderID int64   `json:"sender_id"`
-	SentAt   int64   `json:"sent_at"`
+	MediaID           string  `json:"media_id"`
+	URL               string  `json:"url"`
+	ThumbURL          *string `json:"thumb_url"`
+	SecondaryMediaID  string  `json:"secondary_media_id,omitempty"`
+	SecondaryURL      string  `json:"secondary_url,omitempty"`
+	SecondaryThumbURL *string `json:"secondary_thumb_url,omitempty"`
+	Caption           string  `json:"caption"`
+	SenderID          int64   `json:"sender_id"`
+	SentAt            int64   `json:"sent_at"`
 }
 
 // WidgetSnapshotResponse matches contracts/examples/rest_widget_snapshot_response.json.
@@ -327,15 +334,16 @@ type ReleaseLatestResponse struct {
 
 // CoupleMeta holds singleton couple metadata row.
 type CoupleMeta struct {
-	AnniversaryDate *string
-	NextMeetupAt    *int64
-	NextMeetupLabel string
-	PinnedNote      string
-	PinnedNoteBy    *int64
-	PinnedNoteAt    *int64
-	LocketMediaID   *string
-	LocketCaption   string
-	LocketSenderID  *int64
-	LocketSentAt    *int64
-	UpdatedAt       int64
+	AnniversaryDate        *string
+	NextMeetupAt           *int64
+	NextMeetupLabel        string
+	PinnedNote             string
+	PinnedNoteBy           *int64
+	PinnedNoteAt           *int64
+	LocketMediaID          *string
+	LocketSecondaryMediaID *string
+	LocketCaption          string
+	LocketSenderID         *int64
+	LocketSentAt           *int64
+	UpdatedAt              int64
 }

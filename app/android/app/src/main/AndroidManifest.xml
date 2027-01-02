@@ -65,6 +65,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Native CameraX 1.4.1 Dual-Camera BeReal Capture Activity -->
+        <activity
+            android:name=".BeRealCameraActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
+
         <!-- Ongoing Voice & Sleep-Call Foreground Service (API 34/35 typed) -->
         <service
             android:name=".CallForegroundService"

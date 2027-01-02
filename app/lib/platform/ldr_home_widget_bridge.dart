@@ -22,6 +22,7 @@ class LdrWidgetSnapshotData {
     this.nextMeetupAtMs,
     this.locketPhotoUrl,
     this.locketCaption = '',
+    this.secondaryLocketPhotoUrl,
     this.partnerMoodEmoji = '',
     this.partnerMoodLabel = '',
   });
@@ -40,6 +41,8 @@ class LdrWidgetSnapshotData {
       nextMeetupAtMs: (json['next_meetup_at'] as num?)?.toInt(),
       locketPhotoUrl: locket?['thumb_url'] as String? ?? locket?['url'] as String?,
       locketCaption: locket?['caption'] as String? ?? '',
+      secondaryLocketPhotoUrl:
+          locket?['secondary_thumb_url'] as String? ?? locket?['secondary_url'] as String?,
       partnerMoodEmoji: partner['mood_emoji'] as String? ?? '',
       partnerMoodLabel: partner['mood_label'] as String? ?? '',
       updatedAtMs: (json['updated_at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
@@ -56,6 +59,7 @@ class LdrWidgetSnapshotData {
   final int? nextMeetupAtMs;
   final String? locketPhotoUrl;
   final String locketCaption;
+  final String? secondaryLocketPhotoUrl;
   final String partnerMoodEmoji;
   final String partnerMoodLabel;
   final int updatedAtMs;
@@ -68,6 +72,8 @@ class LdrHomeWidgetBridge {
 
   String? _lastDownloadedLocketUrl;
   String? _lastDownloadedLocketPath;
+  String? _lastDownloadedSecondaryUrl;
+  String? _lastDownloadedSecondaryPath;
 
   Stream<Uri?> get widgetClicks {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
@@ -149,6 +155,28 @@ class LdrHomeWidgetBridge {
       localPhotoPath = '';
     }
 
+    String? localSecondaryPath = _lastDownloadedSecondaryPath;
+    if (snapshot.secondaryLocketPhotoUrl != null &&
+        snapshot.secondaryLocketPhotoUrl!.isNotEmpty) {
+      final resolvedSecUrl = _resolveUrl(baseUrl, snapshot.secondaryLocketPhotoUrl!);
+      if (resolvedSecUrl != _lastDownloadedSecondaryUrl ||
+          localSecondaryPath == null ||
+          !File(localSecondaryPath).existsSync()) {
+        localSecondaryPath = await _downloadLocketPhoto(
+          resolvedSecUrl,
+          fileName: 'locket_secondary_latest.jpg',
+          accessToken: accessToken,
+          httpClient: httpClient,
+        );
+        if (localSecondaryPath != null) {
+          _lastDownloadedSecondaryUrl = resolvedSecUrl;
+          _lastDownloadedSecondaryPath = localSecondaryPath;
+        }
+      }
+    } else {
+      localSecondaryPath = '';
+    }
+
     try {
       await Future.wait<void>([
         HomeWidget.saveWidgetData<String>('partner_name', snapshot.partnerName),
@@ -161,6 +189,10 @@ class LdrHomeWidgetBridge {
         HomeWidget.saveWidgetData<int>('next_meetup_at', snapshot.nextMeetupAtMs ?? 0),
         HomeWidget.saveWidgetData<String>('locket_caption', snapshot.locketCaption),
         HomeWidget.saveWidgetData<String>('locket_photo_path', localPhotoPath ?? ''),
+        HomeWidget.saveWidgetData<String>(
+          'locket_secondary_photo_path',
+          localSecondaryPath ?? '',
+        ),
         HomeWidget.saveWidgetData<String>('partner_mood_emoji', snapshot.partnerMoodEmoji),
         HomeWidget.saveWidgetData<String>('partner_mood_label', snapshot.partnerMoodLabel),
         HomeWidget.saveWidgetData<int>('updated_at', snapshot.updatedAtMs),
@@ -182,6 +214,7 @@ class LdrHomeWidgetBridge {
 
   Future<String?> _downloadLocketPhoto(
     String url, {
+    String fileName = 'locket_latest.jpg',
     String? accessToken,
     http.Client? httpClient,
   }) async {
@@ -200,7 +233,7 @@ class LdrHomeWidgetBridge {
       if (!widgetDir.existsSync()) {
         widgetDir.createSync(recursive: true);
       }
-      final outFile = File('${widgetDir.path}${Platform.pathSeparator}locket_latest.jpg');
+      final outFile = File('${widgetDir.path}${Platform.pathSeparator}$fileName');
       await outFile.writeAsBytes(resp.bodyBytes, flush: true);
       return outFile.path;
     } catch (_) {

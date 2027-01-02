@@ -264,11 +264,12 @@ func (s *Server) handleCreateMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		ReplyToID *int64  `json:"reply_to_id"`
-		Kind      string  `json:"kind"`
-		Body      string  `json:"body"`
-		MediaID   *string `json:"media_id"`
-		AlbumID   *int64  `json:"album_id"`
+		ReplyToID        *int64  `json:"reply_to_id"`
+		Kind             string  `json:"kind"`
+		Body             string  `json:"body"`
+		MediaID          *string `json:"media_id"`
+		SecondaryMediaID *string `json:"secondary_media_id"`
+		AlbumID          *int64  `json:"album_id"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
@@ -276,13 +277,14 @@ func (s *Server) handleCreateMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	msg, err := s.store.CreateMessage(r.Context(), storage.CreateMessageInput{
-		ChannelID: ch.ID,
-		SenderID:  claims.UserID,
-		ReplyToID: req.ReplyToID,
-		Kind:      req.Kind,
-		Body:      req.Body,
-		MediaID:   req.MediaID,
-		AlbumID:   req.AlbumID,
+		ChannelID:        ch.ID,
+		SenderID:         claims.UserID,
+		ReplyToID:        req.ReplyToID,
+		Kind:             req.Kind,
+		Body:             req.Body,
+		MediaID:          req.MediaID,
+		SecondaryMediaID: req.SecondaryMediaID,
+		AlbumID:          req.AlbumID,
 	})
 	if err != nil {
 		writeStoreError(w, err)

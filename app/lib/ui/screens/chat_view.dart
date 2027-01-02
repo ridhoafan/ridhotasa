@@ -9,14 +9,18 @@ import 'package:intl/intl.dart';
 
 import '../../core/models/models.dart';
 import '../../core/network/session_store.dart';
+import '../../platform/bereal_camera_bridge.dart';
 import '../../platform/voice_note_recorder.dart';
 import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
 import '../mascots/kopi_mochi_stickers.dart';
 import '../mascots/mascot_widgets.dart';
+import '../widgets/bereal_photo_card.dart';
+import '../widgets/bereal_preview_screen.dart';
 import '../widgets/chat_wallpaper_layer.dart';
 import '../widgets/create_channel_dialog.dart';
 import '../widgets/photo_editor_screen.dart';
+import '../widgets/photo_lightbox.dart';
 import '../widgets/voice_note_bubble.dart';
 
 /// **WhatsApp × Discord** hybrid Chat View for `# obrolan` and custom chat spaces:
@@ -54,6 +58,7 @@ class ChatView extends StatefulWidget {
     this.onOpenLocket,
     this.onJoinCallFromCard,
     this.onSaveMediaToMemories,
+    this.beRealCamera,
     this.searchTrigger,
     this.mediaGalleryTrigger,
     this.compact = false,
@@ -71,7 +76,11 @@ class ChatView extends StatefulWidget {
   final Map<String, String> mediaHeaders;
   final Future<void> Function(String body, {int? replyToId}) onSendText;
   final Future<void> Function(int messageId, String body) onEditText;
-  final Future<void> Function(File file, {String caption}) onSendPhoto;
+  final Future<void> Function(
+    File file, {
+    File? secondaryFile,
+    String caption,
+  }) onSendPhoto;
   final Future<void> Function(VoiceNoteRecording recording, {int? replyToId})
       onSendVoiceNote;
   final Future<void> Function(int messageId, String emoji) onToggleReaction;
@@ -83,6 +92,7 @@ class ChatView extends StatefulWidget {
   final VoidCallback? onOpenLocket;
   final VoidCallback? onJoinCallFromCard;
   final Future<void> Function(Message message)? onSaveMediaToMemories;
+  final BeRealCameraBridge? beRealCamera;
   final ValueListenable<int>? searchTrigger;
   final ValueListenable<int>? mediaGalleryTrigger;
   final bool compact;
@@ -988,10 +998,8 @@ class _ChatViewState extends State<ChatView> {
                 ),
                 if (isMobile)
                   IconButton(
-                    tooltip: 'Ambil foto kamera',
-                    onPressed: _sending
-                        ? null
-                        : () => _pickEditAndSendPhoto(ImageSource.camera),
+                    tooltip: 'Kamera / BeReal 2 Kamera',
+                    onPressed: _sending ? null : _openMobileCameraMenu,
                     icon: const Icon(Icons.camera_alt_outlined, size: 21),
                   ),
               ],
@@ -1021,6 +1029,69 @@ class _ChatViewState extends State<ChatView> {
         ),
       ],
     );
+  }
+
+  Future<void> _openMobileCameraMenu() async {
+    final bridge = widget.beRealCamera;
+    if (bridge == null || !bridge.isSupported) {
+      await _pickEditAndSendPhoto(ImageSource.camera);
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(
+                Icons.flip_camera_android_rounded,
+                color: ctx.colors.accentPrimary,
+              ),
+              title: const Text(AppCopy.beRealCaptureCta),
+              subtitle: const Text('Jepret kamera belakang + depan sekaligus'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                unawaited(_captureAndSendBeReal());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Kamera Biasa (1 Foto + Studio)'),
+              subtitle: const Text('Edit filter, teks, stiker IG Stories & potong'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                unawaited(_pickEditAndSendPhoto(ImageSource.camera));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _captureAndSendBeReal() async {
+    final bridge = widget.beRealCamera;
+    if (_sending || bridge == null) return;
+    final res = await launchBeRealCaptureFlow(
+      context,
+      cameraBridge: bridge,
+      mode: PhotoEditorMode.chat,
+      submitLabel: 'Kirim BeReal',
+      captionHint: 'Tulis keterangan di #${widget.channel.name}...',
+    );
+    if (res == null || !mounted) return;
+    setState(() => _sending = true);
+    try {
+      await widget.onSendPhoto(
+        res.primaryFile,
+        secondaryFile: res.secondaryFile,
+        caption: res.caption,
+      );
+      _scrollToBottom();
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 }
 
@@ -1230,30 +1301,50 @@ class _MessageItem extends StatelessWidget {
               padding: EdgeInsets.only(
                 bottom: message.body.isNotEmpty ? s.xs : 0,
               ),
-              child: GestureDetector(
-                onTap: () => _openPhotoPreview(context),
-                child: ClipRRect(
-                  borderRadius: s.radiusMd,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: 260,
-                      maxHeight: 240,
-                    ),
-                    child: Image.network(
-                      resolveMediaUrl(
-                        message.media!.thumbUrl ?? message.media!.url,
+              child: message.isBeReal && message.secondaryMedia != null
+                  ? ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      child: BeRealPhotoCard(
+                        primaryUrl: resolveMediaUrl(
+                          message.media!.thumbUrl ?? message.media!.url,
+                        ),
+                        secondaryUrl: resolveMediaUrl(
+                          message.secondaryMedia!.thumbUrl ??
+                              message.secondaryMedia!.url,
+                        ),
+                        headers: mediaHeaders,
+                        aspectRatio: 4 / 5,
+                        borderRadius: 12,
+                        onTapMain: () => _openPhotoPreview(context),
                       ),
-                      headers: mediaHeaders,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        padding: EdgeInsets.all(s.sm),
-                        color: c.bgCanvas,
-                        child: Text(message.media!.originalName, style: t.bodySm),
+                    )
+                  : GestureDetector(
+                      onTap: () => _openPhotoPreview(context),
+                      child: ClipRRect(
+                        borderRadius: s.radiusMd,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: 260,
+                            maxHeight: 240,
+                          ),
+                          child: Image.network(
+                            resolveMediaUrl(
+                              message.media!.thumbUrl ?? message.media!.url,
+                            ),
+                            headers: mediaHeaders,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              padding: EdgeInsets.all(s.sm),
+                              color: c.bgCanvas,
+                              child: Text(
+                                message.media!.originalName,
+                                style: t.bodySm,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
             ),
           if (message.body.isNotEmpty) Text(message.body, style: t.bodyMd),
         ],
@@ -1451,25 +1542,43 @@ class _MessageItem extends StatelessWidget {
                     ),
                   if (message.media != null && message.kind != 'voice') ...[
                     SizedBox(height: s.xs),
-                    GestureDetector(
-                      onTap: () => _openPhotoPreview(context),
-                      child: ClipRRect(
-                        borderRadius: s.radiusMd,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: 320,
-                            maxHeight: 260,
+                    if (message.isBeReal && message.secondaryMedia != null)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 300),
+                        child: BeRealPhotoCard(
+                          primaryUrl: resolveMediaUrl(
+                            message.media!.thumbUrl ?? message.media!.url,
                           ),
-                          child: Image.network(
-                            resolveMediaUrl(
-                              message.media!.thumbUrl ?? message.media!.url,
+                          secondaryUrl: resolveMediaUrl(
+                            message.secondaryMedia!.thumbUrl ??
+                                message.secondaryMedia!.url,
+                          ),
+                          headers: mediaHeaders,
+                          aspectRatio: 4 / 5,
+                          borderRadius: 12,
+                          onTapMain: () => _openPhotoPreview(context),
+                        ),
+                      )
+                    else
+                      GestureDetector(
+                        onTap: () => _openPhotoPreview(context),
+                        child: ClipRRect(
+                          borderRadius: s.radiusMd,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: 320,
+                              maxHeight: 260,
                             ),
-                            headers: mediaHeaders,
-                            fit: BoxFit.cover,
+                            child: Image.network(
+                              resolveMediaUrl(
+                                message.media!.thumbUrl ?? message.media!.url,
+                              ),
+                              headers: mediaHeaders,
+                              fit: BoxFit.cover,
+                            ),
                           ),
                         ),
                       ),
-                    ),
                   ],
                   if (message.reactions.isNotEmpty) ...[
                     SizedBox(height: s.xs),
@@ -1490,43 +1599,27 @@ class _MessageItem extends StatelessWidget {
   Future<void> _openPhotoPreview(BuildContext context) async {
     final media = message.media;
     if (media == null) return;
-    final c = context.colors;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (ctx) => Scaffold(
-          backgroundColor: c.bgCanvas,
-          appBar: AppBar(
-            backgroundColor: c.bgRail,
-            title: Text(
-              message.body.isNotEmpty ? message.body : media.originalName,
-              style: ctx.text.titleSm,
-              overflow: TextOverflow.ellipsis,
-            ),
-            actions: [
-              if (onSaveToMemories != null)
-                TextButton.icon(
-                  onPressed: () async {
-                    await onSaveToMemories!();
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                  },
-                  icon: const Icon(Icons.photo_album_outlined, size: 18),
-                  label: const Text('Simpan ke Memori'),
-                ),
-            ],
-          ),
-          body: Center(
-            child: InteractiveViewer(
-              minScale: 0.8,
-              maxScale: 4.5,
-              child: Image.network(
-                resolveMediaUrl(media.url),
-                headers: mediaHeaders,
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
+    await PhotoLightbox.show(
+      context,
+      headers: mediaHeaders,
+      items: [
+        LightboxPhotoItem(
+          url: resolveMediaUrl(media.url),
+          secondaryUrl: message.secondaryMedia != null
+              ? resolveMediaUrl(message.secondaryMedia!.url)
+              : null,
+          caption: message.body,
+          subtitle: message.createdAt > 0
+              ? DateFormat('d MMM yyyy, HH:mm').format(
+                  DateTime.fromMillisecondsSinceEpoch(message.createdAt),
+                )
+              : media.originalName,
+          actionLabel: onSaveToMemories != null ? 'Simpan ke Memori' : null,
+          onAction: onSaveToMemories != null
+              ? () => unawaited(onSaveToMemories!())
+              : null,
         ),
-      ),
+      ],
     );
   }
 

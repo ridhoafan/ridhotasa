@@ -25,6 +25,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var audioRouteHelper: AudioRouteHelper? = null
     private var videoCallPipEnabled: Boolean = false
+    private var pendingBeRealResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,6 +111,8 @@ class MainActivity : FlutterActivity() {
                 NativeEventDispatcher.emit(mapOf("event" to "call_action_open_room"))
             } else if (action == "open_locket" || uriString?.contains("open/locket") == true) {
                 NativeEventDispatcher.emit(mapOf("event" to "widget_action_open_locket"))
+            } else if (action == "open_bereal" || uriString?.contains("open/bereal") == true) {
+                NativeEventDispatcher.emit(mapOf("event" to "notif_action_open_bereal"))
             } else if (action == "open_chat") {
                 NativeEventDispatcher.emit(
                     mapOf(
@@ -271,6 +274,27 @@ class MainActivity : FlutterActivity() {
                     call.argument<Boolean>("vibrate")
                 )
                 result.success(true)
+            }
+
+            "showBeRealPromptNotification" -> {
+                NotificationHelper.showBeRealPrompt(
+                    this,
+                    call.argument<String>("sender_name") ?: "Pasanganmu",
+                    call.argument<String>("message") ?: "Waktunya BeReal berdua! Foto sekarang yuk",
+                    call.argument<Boolean>("vibrate")
+                )
+                result.success(true)
+            }
+
+            "openBeRealCamera" -> {
+                if (pendingBeRealResult != null) {
+                    result.error("BUSY", "BeReal camera already open", null)
+                    return
+                }
+                pendingBeRealResult = result
+                val intent = Intent(this, BeRealCameraActivity::class.java)
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_BEREAL_CAMERA)
             }
 
             "setSleepWakeLock" -> {
@@ -458,6 +482,28 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_BEREAL_CAMERA) {
+            val cb = pendingBeRealResult
+            pendingBeRealResult = null
+            if (cb != null) {
+                if (resultCode == RESULT_OK && data != null) {
+                    cb.success(
+                        mapOf(
+                            "primary_path" to (data.getStringExtra(BeRealCameraActivity.EXTRA_PRIMARY_PATH) ?: ""),
+                            "secondary_path" to (data.getStringExtra(BeRealCameraActivity.EXTRA_SECONDARY_PATH) ?: ""),
+                            "swapped" to data.getBooleanExtra(BeRealCameraActivity.EXTRA_SWAPPED, false)
+                        )
+                    )
+                } else {
+                    cb.success(null)
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
         audioRouteHelper?.dispose()
         audioRouteHelper = null
@@ -467,5 +513,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val METHOD_CHANNEL = "com.ridhotasa.ridhotasa/native"
         private const val EVENT_CHANNEL = "com.ridhotasa.ridhotasa/native_events"
+        private const val REQ_BEREAL_CAMERA = 4910
     }
 }

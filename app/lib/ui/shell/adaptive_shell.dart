@@ -16,10 +16,12 @@ import '../screens/customization_screen.dart';
 import '../screens/ruang_berdua_view.dart';
 import '../screens/spaces_view.dart';
 import '../state/app_controller.dart';
+import '../widgets/bereal_preview_screen.dart';
 import '../widgets/create_channel_dialog.dart';
 import '../widgets/ldr_delights_widgets.dart';
 import '../widgets/locket_send_sheet.dart';
 import '../widgets/partner_presence_card.dart';
+import '../widgets/photo_editor_screen.dart';
 import '../widgets/tech_inspector_drawer.dart';
 import '../widgets/updater_widgets.dart';
 
@@ -44,6 +46,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   StreamSubscription<String>? _toastSub;
   StreamSubscription<String>? _openChatSub;
   StreamSubscription<void>? _openLocketSub;
+  StreamSubscription<void>? _openBeRealSub;
   StreamSubscription<Uri?>? _widgetClickSub;
 
   final ValueNotifier<int> _chatSearchTrigger = ValueNotifier<int>(0);
@@ -85,6 +88,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         if (!mounted || !ctrl.isAuthenticated) return;
         unawaited(_openLocketSheet(context));
       });
+      _openBeRealSub =
+          ctrl.platform.notifications.onOpenBeRealRequested.listen((_) {
+        if (!mounted || !ctrl.isAuthenticated) return;
+        unawaited(_launchDirectBeRealLocket(context));
+      });
       _widgetClickSub = ctrl.platform.homeWidget.widgetClicks.listen((uri) {
         _handleWidgetDeepLink(uri);
       });
@@ -99,7 +107,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   void _handleWidgetDeepLink(Uri? uri) {
     if (uri == null || !widget.controller.isAuthenticated) return;
     final raw = uri.toString().toLowerCase();
-    if (raw.contains('locket')) {
+    if (raw.contains('bereal')) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_launchDirectBeRealLocket(context));
+      });
+    } else if (raw.contains('locket')) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_openLocketSheet(context));
       });
@@ -111,11 +123,30 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     }
   }
 
+  Future<void> _launchDirectBeRealLocket(BuildContext context) async {
+    final ctrl = widget.controller;
+    final res = await launchBeRealCaptureFlow(
+      context,
+      cameraBridge: ctrl.platform.beRealCamera,
+      mode: PhotoEditorMode.locket,
+      submitLabel: 'Kirim Locket',
+      captionHint: 'Lagi ngapain sekarang?',
+    );
+    if (res != null) {
+      await ctrl.sendLocketPhoto(
+        res.primaryFile,
+        res.caption,
+        secondaryFile: res.secondaryFile,
+      );
+    }
+  }
+
   @override
   void dispose() {
     _toastSub?.cancel();
     _openChatSub?.cancel();
     _openLocketSub?.cancel();
+    _openBeRealSub?.cancel();
     _widgetClickSub?.cancel();
     _chatSearchTrigger.dispose();
     _chatMediaTrigger.dispose();
@@ -819,6 +850,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                             unawaited(
                               ctrl.sendKangen(AppCopy.defaultKangen),
                             );
+                          case 'bereal_prompt':
+                            unawaited(ctrl.sendBeRealPrompt());
                           case 'studio':
                             unawaited(_openCustomizationStudio(context));
                         }
@@ -844,6 +877,15 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                             ),
                           ),
                         ],
+                        const PopupMenuItem(
+                          value: 'bereal_prompt',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.flip_camera_android_rounded),
+                            title: Text(AppCopy.beRealPromptCta),
+                          ),
+                        ),
                         const PopupMenuItem(
                           value: 'kangen',
                           child: ListTile(
@@ -1613,9 +1655,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                 replyToId: replyToId,
               ),
               onEditText: ctrl.editTextMessage,
-              onSendPhoto: (file, {caption = ''}) => ctrl.sendPhotoMessage(
+              onSendPhoto: (file, {secondaryFile, caption = ''}) =>
+                  ctrl.sendPhotoMessage(
                 chatChannel.id,
                 file,
+                secondaryFile: secondaryFile,
                 caption: caption,
               ),
               onSendVoiceNote: (rec, {replyToId}) => ctrl.sendVoiceNote(
@@ -1639,6 +1683,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                 unawaited(ctrl.joinRuangBerdua());
               },
               onSaveMediaToMemories: (msg) => ctrl.saveChatPhotoToMemories(msg),
+              beRealCamera: ctrl.platform.beRealCamera,
               searchTrigger: compact ? _chatSearchTrigger : null,
               mediaGalleryTrigger: compact ? _chatMediaTrigger : null,
               compact: compact,
@@ -1693,9 +1738,16 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       onCreateAlbum: ctrl.createMemoryAlbum,
       onDeleteAlbum: ctrl.deleteMemoryAlbum,
       onMoveToAlbum: ctrl.moveMemoryToAlbum,
-      onAddMoment: (file, caption, {albumId}) =>
-          ctrl.addPermanentMemory(file, caption, albumId: albumId),
+      onAddMoment: (file, caption, {secondaryFile, albumId}) =>
+          ctrl.addPermanentMemory(
+        file,
+        caption,
+        secondaryFile: secondaryFile,
+        albumId: albumId,
+      ),
       onOpenLocket: () => _openLocketSheet(context),
+      beRealCamera: ctrl.platform.beRealCamera,
+      onSendBeRealPrompt: ctrl.sendBeRealPrompt,
     );
   }
 
@@ -1743,6 +1795,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       builder: (_) => LocketSendSheet(
         partnerName: ctrl.partnerUser?.displayName ?? 'pasanganmu',
         onSendLocket: ctrl.sendLocketPhoto,
+        beRealCamera: ctrl.platform.beRealCamera,
+        onSendBeRealPrompt: ctrl.sendBeRealPrompt,
       ),
     );
   }

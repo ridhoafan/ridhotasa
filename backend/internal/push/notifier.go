@@ -50,14 +50,25 @@ type WidgetSyncPayload struct {
 	UpdatedAtMs   int64
 }
 
-// LocketPushPayload notifies the partner with a dedicated high-priority Locket photo push (v1.2.0).
+// LocketPushPayload notifies the partner with a dedicated high-priority Locket photo push (v1.2.0+).
 type LocketPushPayload struct {
-	MediaID    string
-	URL        string
-	ThumbURL   string
-	Caption    string
+	MediaID           string
+	URL               string
+	ThumbURL          string
+	SecondaryMediaID  string
+	SecondaryThumbURL string
+	Caption           string
+	SenderName        string
+	SentAtMs          int64
+}
+
+// BeRealPromptPayload notifies the partner to snap a dual-camera BeReal moment (v1.3.0).
+type BeRealPromptPayload struct {
+	SenderID   int64
 	SenderName string
-	SentAtMs   int64
+	Message    string
+	ExpiresAt  int64
+	CreatedAt  int64
 }
 
 // Notifier dispatches push wake-ups (FCM HTTP v1 in prod, NoopNotifier in local dev).
@@ -68,6 +79,7 @@ type Notifier interface {
 	SendNudge(ctx context.Context, targetUserID int64, p NudgePushPayload) error
 	SendWidgetSync(ctx context.Context, targetUserID int64, p WidgetSyncPayload) error
 	SendLocketPhoto(ctx context.Context, targetUserID int64, p LocketPushPayload) error
+	SendBeRealPrompt(ctx context.Context, targetUserID int64, p BeRealPromptPayload) error
 	Mode() string
 }
 

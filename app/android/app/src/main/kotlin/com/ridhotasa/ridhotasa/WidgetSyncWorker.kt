@@ -55,11 +55,19 @@ class WidgetSyncWorker(
             val locket = json.optJSONObject("locket_photo")
 
             var localPhotoPath = ""
+            var localSecondaryPath = ""
             if (locket != null) {
                 val photoUrl = locket.optString("thumb_url").ifBlank { locket.optString("url") }
                 if (photoUrl.isNotBlank()) {
                     val fullUrl = if (photoUrl.startsWith("http")) photoUrl else "$baseUrl$photoUrl"
-                    localPhotoPath = downloadLocketThumbnail(fullUrl, token) ?: ""
+                    localPhotoPath = downloadLocketThumbnail(fullUrl, token, "locket_latest.jpg") ?: ""
+                }
+                val secUrl = locket.optString("secondary_thumb_url")
+                    .ifBlank { locket.optString("secondary_url") }
+                if (secUrl.isNotBlank()) {
+                    val fullSecUrl = if (secUrl.startsWith("http")) secUrl else "$baseUrl$secUrl"
+                    localSecondaryPath =
+                        downloadLocketThumbnail(fullSecUrl, token, "locket_secondary_latest.jpg") ?: ""
                 }
             }
 
@@ -82,6 +90,7 @@ class WidgetSyncWorker(
                 if (localPhotoPath.isNotBlank()) {
                     putString("locket_photo_path", localPhotoPath)
                 }
+                putString("locket_secondary_photo_path", localSecondaryPath)
                 apply()
             }
 
@@ -92,7 +101,11 @@ class WidgetSyncWorker(
         }
     }
 
-    private fun downloadLocketThumbnail(url: String, token: String): String? {
+    private fun downloadLocketThumbnail(
+        url: String,
+        token: String,
+        fileName: String = "locket_latest.jpg"
+    ): String? {
         return try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -106,7 +119,7 @@ class WidgetSyncWorker(
             }
             val dir = File(applicationContext.filesDir, "widget")
             if (!dir.exists()) dir.mkdirs()
-            val out = File(dir, "locket_latest.jpg")
+            val out = File(dir, fileName)
             conn.inputStream.use { input ->
                 out.outputStream().use { output -> input.copyTo(output) }
             }

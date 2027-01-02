@@ -827,17 +827,23 @@ class AppController extends ChangeNotifier {
   Future<void> sendPhotoMessage(
     String channelId,
     File file, {
+    File? secondaryFile,
     String caption = '',
     String kind = 'image',
     int? albumId,
   }) async {
     if (previewMode) return;
-    final media = await api.uploadMedia(file);
+    final primary = await api.uploadMedia(file);
+    MediaAttachment? secondary;
+    if (secondaryFile != null) {
+      secondary = await api.uploadMedia(secondaryFile);
+    }
     final sent = await api.sendMessage(
       channelId,
       body: caption,
       kind: kind,
-      mediaId: media.id,
+      mediaId: primary.id,
+      secondaryMediaId: secondary?.id,
       albumId: albumId,
     );
     _upsertMessage(sent);
@@ -945,18 +951,24 @@ class AppController extends ChangeNotifier {
   Future<void> addPermanentMemory(
     File file,
     String caption, {
+    File? secondaryFile,
     int? albumId,
   }) async {
     if (previewMode) {
       _emitToast(AppCopy.memorySavedPermanent);
       return;
     }
-    final media = await api.uploadMedia(file);
+    final primary = await api.uploadMedia(file);
+    MediaAttachment? secondary;
+    if (secondaryFile != null) {
+      secondary = await api.uploadMedia(secondaryFile);
+    }
     await api.sendMessage(
       'memori',
       body: caption,
       kind: 'moment',
-      mediaId: media.id,
+      mediaId: primary.id,
+      secondaryMediaId: secondary?.id,
       albumId: albumId ?? _selectedAlbumId,
     );
     await refreshMemories();
@@ -974,6 +986,7 @@ class AppController extends ChangeNotifier {
       body: msg.body,
       kind: 'moment',
       mediaId: msg.media!.id,
+      secondaryMediaId: msg.secondaryMedia?.id,
       albumId: albumId,
     );
     await refreshMemories();
@@ -1256,20 +1269,53 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> sendLocketPhoto(File file, String caption) async {
+  Future<void> sendLocketPhoto(
+    File file,
+    String caption, {
+    File? secondaryFile,
+  }) async {
     if (previewMode) {
       _emitToast(
         AppCopy.locketSentToast(_partnerUser?.displayName ?? 'pasanganmu'),
       );
       return;
     }
-    final media = await api.uploadMedia(file);
-    final snap = await api.sendLocketPhoto(mediaId: media.id, caption: caption);
+    final primary = await api.uploadMedia(file);
+    MediaAttachment? secondary;
+    if (secondaryFile != null) {
+      secondary = await api.uploadMedia(secondaryFile);
+    }
+    final snap = await api.sendLocketPhoto(
+      mediaId: primary.id,
+      secondaryMediaId: secondary?.id,
+      caption: caption,
+    );
     _applyWidgetSnapshot(snap, notifyIfNewLocket: false);
     await refreshLocketHistory();
     _emitToast(
       AppCopy.locketSentToast(_partnerUser?.displayName ?? 'pasanganmu'),
     );
+  }
+
+  Future<void> sendBeRealPrompt({String? message}) async {
+    if (previewMode) {
+      _emitToast(AppCopy.beRealPromptSentToast);
+      return;
+    }
+    try {
+      await api.sendBeRealPrompt(
+        message: message ?? AppCopy.beRealDefaultPrompt,
+      );
+      _emitToast(AppCopy.beRealPromptSentToast);
+    } on ApiError catch (e) {
+      if (e.statusCode == 429) {
+        _emitToast('Sabar sebentar ya, ajakan BeReal barusan baru saja terkirim.');
+      } else {
+        _emitToast(e.message);
+      }
+    } catch (_) {
+      _emitToast('Gagal mengirim ajakan BeReal. Coba lagi sebentar ya.');
+    }
   }
 
   Future<void> sendKangen(String message) async {
@@ -1690,6 +1736,27 @@ class AppController extends ChangeNotifier {
           notifyIfNewLocket: true,
         );
         unawaited(refreshLocketHistory());
+      case WsEventTypes.beRealPrompt:
+        final prompt = BeRealPromptPayload.fromJson(env.payload);
+        if (prompt.senderId != _selfUser?.id) {
+          if (!previewMode) {
+            unawaited(platform.soundFx.playKangen());
+            unawaited(
+              platform.notifications.showBeRealPromptNotification(
+                senderName: prompt.senderName.isNotEmpty
+                    ? prompt.senderName
+                    : (_partnerUser?.displayName ?? 'Pasanganmu'),
+                message: prompt.message.isNotEmpty
+                    ? prompt.message
+                    : AppCopy.beRealDefaultPrompt,
+                isAppForeground: _appInForeground,
+              ),
+            );
+          }
+          _emitToast(
+            '${prompt.senderName.isNotEmpty ? prompt.senderName : (_partnerUser?.displayName ?? "Pasanganmu")}: ${prompt.message.isNotEmpty ? prompt.message : AppCopy.beRealDefaultPrompt}',
+          );
+        }
       case WsEventTypes.nudgeReceived:
         final nudge = NudgePayload.fromJson(env.payload);
         _spawnReaction('\u2764\uFE0F', isHeartBurst: true);

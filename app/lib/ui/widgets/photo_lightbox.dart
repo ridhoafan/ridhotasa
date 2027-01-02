@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../theme/app_theme.dart';
 
 /// Immutable item displayed inside [PhotoLightbox].
+/// Supports optional [secondaryUrl] for 1:1 interactive BeReal dual-camera photos
+/// (tap inset PiP to Swap Front <-> Back, long-press to temporarily hide PiP!).
 class LightboxPhotoItem {
   const LightboxPhotoItem({
     required this.url,
+    this.secondaryUrl,
     this.caption = '',
     this.subtitle = '',
     this.actionLabel,
@@ -13,15 +17,18 @@ class LightboxPhotoItem {
   });
 
   final String url;
+  final String? secondaryUrl;
   final String caption;
   final String subtitle;
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  bool get isBeReal => secondaryUrl != null && secondaryUrl!.isNotEmpty;
 }
 
 /// Full-screen photo lightbox that preserves every photo's true aspect ratio
-/// (`BoxFit.contain`), supports pinch-to-zoom, double-tap zoom, and horizontal
-/// swiping across gallery items (Memori, Locket History, Chat Media).
+/// (`BoxFit.contain`), supports pinch-to-zoom, double-tap zoom, horizontal
+/// swiping across gallery items, and 1:1 interactive BeReal Front <-> Back swap!
 class PhotoLightbox extends StatefulWidget {
   const PhotoLightbox({
     super.key,
@@ -92,8 +99,10 @@ class _PhotoLightboxState extends State<PhotoLightbox> {
             itemCount: widget.items.length,
             onPageChanged: (idx) => setState(() => _currentIndex = idx),
             itemBuilder: (context, idx) {
+              final cur = widget.items[idx];
               return _ZoomablePhotoPage(
-                url: widget.items[idx].url,
+                url: cur.url,
+                secondaryUrl: cur.secondaryUrl,
                 headers: widget.headers,
               );
             },
@@ -137,6 +146,23 @@ class _PhotoLightboxState extends State<PhotoLightbox> {
                           '${_currentIndex + 1} / ${widget.items.length}',
                           style: t.monoSm.copyWith(color: Colors.white70),
                         ),
+                      if (item.isBeReal) ...[
+                        SizedBox(width: s.xs),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'Ketuk PiP untuk tukar kamera',
+                            style: t.overline.copyWith(color: Colors.white),
+                          ),
+                        ),
+                      ],
                       const Spacer(),
                       if (item.actionLabel != null && item.onAction != null)
                         TextButton.icon(
@@ -210,9 +236,14 @@ class _PhotoLightboxState extends State<PhotoLightbox> {
 }
 
 class _ZoomablePhotoPage extends StatefulWidget {
-  const _ZoomablePhotoPage({required this.url, required this.headers});
+  const _ZoomablePhotoPage({
+    required this.url,
+    required this.headers,
+    this.secondaryUrl,
+  });
 
   final String url;
+  final String? secondaryUrl;
   final Map<String, String> headers;
 
   @override
@@ -222,6 +253,11 @@ class _ZoomablePhotoPage extends StatefulWidget {
 class _ZoomablePhotoPageState extends State<_ZoomablePhotoPage> {
   final TransformationController _transformCtrl = TransformationController();
   TapDownDetails? _doubleTapDetails;
+  bool _swapped = false;
+  bool _hidingInset = false;
+
+  bool get _hasSecondary =>
+      widget.secondaryUrl != null && widget.secondaryUrl!.isNotEmpty;
 
   @override
   void dispose() {
@@ -244,34 +280,128 @@ class _ZoomablePhotoPageState extends State<_ZoomablePhotoPage> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onDoubleTapDown: (d) => _doubleTapDetails = d,
-      onDoubleTap: _handleDoubleTap,
-      child: InteractiveViewer(
-        transformationController: _transformCtrl,
-        minScale: 0.8,
-        maxScale: 4.5,
-        child: Center(
-          child: Image.network(
-            widget.url,
-            headers: widget.headers,
-            fit: BoxFit.contain,
-            loadingBuilder: (context, child, progress) {
-              if (progress == null) return child;
-              return const Center(
-                child: CircularProgressIndicator(color: Colors.white70),
-              );
-            },
-            errorBuilder: (_, __, ___) => const Center(
-              child: Icon(
-                Icons.broken_image_outlined,
-                color: Colors.white54,
-                size: 48,
+    final mainUrl = (_hasSecondary && _swapped)
+        ? widget.secondaryUrl!
+        : widget.url;
+    final pipUrl = (_hasSecondary && _swapped)
+        ? widget.url
+        : widget.secondaryUrl;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          onDoubleTapDown: (d) => _doubleTapDetails = d,
+          onDoubleTap: _handleDoubleTap,
+          onLongPressStart: _hasSecondary
+              ? (_) {
+                  HapticFeedback.lightImpact();
+                  setState(() => _hidingInset = true);
+                }
+              : null,
+          onLongPressEnd: _hasSecondary
+              ? (_) => setState(() => _hidingInset = false)
+              : null,
+          onLongPressCancel: _hasSecondary
+              ? () => setState(() => _hidingInset = false)
+              : null,
+          child: InteractiveViewer(
+            transformationController: _transformCtrl,
+            minScale: 0.8,
+            maxScale: 4.5,
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: Image.network(
+                  mainUrl,
+                  key: ValueKey<String>(mainUrl),
+                  headers: widget.headers,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, progress) {
+                    if (progress == null) return child;
+                    return const Center(
+                      child: CircularProgressIndicator(color: Colors.white70),
+                    );
+                  },
+                  errorBuilder: (_, __, ___) => const Center(
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: Colors.white54,
+                      size: 48,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
-      ),
+        if (_hasSecondary && pipUrl != null)
+          Positioned(
+            left: 16,
+            top: 86,
+            child: AnimatedOpacity(
+              opacity: _hidingInset ? 0.0 : 1.0,
+              duration: const Duration(milliseconds: 160),
+              child: Semantics(
+                button: true,
+                label: 'Tukar kamera depan dan belakang',
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _swapped = !_swapped);
+                  },
+                  child: Container(
+                    width: 112,
+                    height: 146,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        width: 2.5,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(13.5),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.network(
+                            pipUrl,
+                            headers: widget.headers,
+                            fit: BoxFit.cover,
+                          ),
+                          Positioned(
+                            right: 6,
+                            bottom: 6,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.cameraswitch_rounded,
+                                size: 15,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

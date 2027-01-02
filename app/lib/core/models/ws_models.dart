@@ -23,6 +23,7 @@ abstract final class WsEventTypes {
   static const nudgeReceived = 'nudge.received';
   static const nobarReaction = 'nobar.reaction';
   static const widgetUpdated = 'widget.updated';
+  static const beRealPrompt = 'bereal.prompt';
 
   // Ruang Berdua & Call Signaling
   static const roomJoin = 'room.join';

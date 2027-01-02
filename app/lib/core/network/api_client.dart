@@ -373,6 +373,7 @@ class ApiClient {
     required String body,
     String kind = 'text',
     String? mediaId,
+    String? secondaryMediaId,
     int? replyToId,
     int? albumId,
   }) async {
@@ -383,6 +384,7 @@ class ApiClient {
         'body': body,
         'kind': kind,
         if (mediaId != null) 'media_id': mediaId,
+        if (secondaryMediaId != null) 'secondary_media_id': secondaryMediaId,
         if (replyToId != null) 'reply_to_id': replyToId,
         if (albumId != null) 'album_id': albumId,
       },
@@ -654,14 +656,32 @@ class ApiClient {
 
   Future<WidgetSnapshotResponse> sendLocketPhoto({
     required String mediaId,
+    String? secondaryMediaId,
     String caption = '',
   }) async {
     final data = await _requestJson(
       'POST',
       '/api/ldr/locket',
-      body: {'media_id': mediaId, 'caption': caption},
+      body: {
+        'media_id': mediaId,
+        if (secondaryMediaId != null && secondaryMediaId.isNotEmpty)
+          'secondary_media_id': secondaryMediaId,
+        'caption': caption,
+      },
     );
     return WidgetSnapshotResponse.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Sends a rate-limited "Ajak BeReal!" prompt (`POST /api/ldr/bereal-prompt`).
+  Future<BeRealPromptPayload> sendBeRealPrompt({
+    String message = 'Waktunya BeReal! 📸',
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/ldr/bereal-prompt',
+      body: {'message': message},
+    );
+    return BeRealPromptPayload.fromJson(data as Map<String, dynamic>);
   }
 
   Future<List<LocketHistoryItem>> listLocketHistory({

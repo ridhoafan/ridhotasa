@@ -31,6 +31,7 @@ object NotificationHelper {
     const val ID_KANGEN = 4103
     const val ID_LOCKET = 4104
     const val ID_KEEPALIVE = 4105
+    const val ID_BEREAL = 4106
     private const val ID_CHAT_BASE = 4200
 
     fun savePreferences(
@@ -414,5 +415,44 @@ object NotificationHelper {
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(ID_LOCKET, builder.build())
+    }
+
+    fun showBeRealPrompt(
+        context: Context,
+        senderName: String,
+        message: String,
+        vibrateOverride: Boolean? = null
+    ) {
+        val vibrate = vibrateOverride ?: isVibrationEnabled(context)
+        val channelId = ensureKangenChannel(context, vibrate)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("ridhotasa://open/bereal")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("action", "open_bereal")
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            2103,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("$senderName ngajak BeReal!")
+            .setContentText(message.ifBlank { "Waktunya foto 2 kamera bareng sekarang" })
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(ID_BEREAL, notification)
     }
 }

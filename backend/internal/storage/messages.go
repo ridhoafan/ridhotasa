@@ -11,13 +11,14 @@ import (
 
 // CreateMessageInput defines fields to create a channel message.
 type CreateMessageInput struct {
-	ChannelID string
-	SenderID  int64
-	ReplyToID *int64
-	Kind      string
-	Body      string
-	MediaID   *string
-	AlbumID   *int64
+	ChannelID        string
+	SenderID         int64
+	ReplyToID        *int64
+	Kind             string
+	Body             string
+	MediaID          *string
+	SecondaryMediaID *string
+	AlbumID          *int64
 }
 
 // CreateMessage inserts a message and returns the hydrated Message object.
@@ -27,6 +28,14 @@ func (s *Store) CreateMessage(ctx context.Context, in CreateMessageInput) (Messa
 	}
 	if in.AlbumID != nil {
 		if _, err := s.GetMemoryAlbum(ctx, *in.AlbumID); err != nil {
+			return Message{}, err
+		}
+	}
+	if in.SecondaryMediaID != nil && strings.TrimSpace(*in.SecondaryMediaID) == "" {
+		in.SecondaryMediaID = nil
+	}
+	if in.SecondaryMediaID != nil {
+		if _, err := s.GetMediaByID(ctx, *in.SecondaryMediaID); err != nil {
 			return Message{}, err
 		}
 	}
@@ -48,9 +57,9 @@ func (s *Store) CreateMessage(ctx context.Context, in CreateMessageInput) (Messa
 
 	now := nowMs()
 	res, err := s.writeDB.ExecContext(ctx, `
-		INSERT INTO messages (channel_id, sender_id, reply_to_id, kind, body, media_id, album_id, is_pinned, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-	`, in.ChannelID, in.SenderID, in.ReplyToID, in.Kind, in.Body, in.MediaID, in.AlbumID, now)
+		INSERT INTO messages (channel_id, sender_id, reply_to_id, kind, body, media_id, secondary_media_id, album_id, is_pinned, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+	`, in.ChannelID, in.SenderID, in.ReplyToID, in.Kind, in.Body, in.MediaID, in.SecondaryMediaID, in.AlbumID, now)
 	if err != nil {
 		return Message{}, err
 	}
@@ -99,14 +108,19 @@ func (s *Store) UpdateSystemMessageBody(ctx context.Context, msgID int64, body s
 	return &msg, nil
 }
 
+const messageSelectPrefix = `
+	SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
+	       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
+	       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms,
+	       f2.id, f2.thumb_path, f2.mime_type, f2.size_bytes, f2.original_name, f2.width, f2.height, f2.duration_ms
+	FROM messages m
+	LEFT JOIN media_files f ON f.id = m.media_id
+	LEFT JOIN media_files f2 ON f2.id = m.secondary_media_id
+`
+
 // GetMessageByID returns a single non-deleted message hydrated with media & reactions.
 func (s *Store) GetMessageByID(ctx context.Context, id int64) (Message, error) {
-	msgs, err := s.queryMessages(ctx, `
-		SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-		       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-		FROM messages m
-		LEFT JOIN media_files f ON f.id = m.media_id
+	msgs, err := s.queryMessages(ctx, messageSelectPrefix+`
 		WHERE m.id = ? AND m.deleted_at IS NULL
 	`, id)
 	if err != nil {
@@ -132,46 +146,26 @@ func (s *Store) ListMessagesFiltered(ctx context.Context, channelID, query strin
 	if q != "" {
 		like := "%" + strings.ToLower(q) + "%"
 		if beforeID > 0 {
-			return s.queryMessages(ctx, `
-				SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-				       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-				       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-				FROM messages m
-				LEFT JOIN media_files f ON f.id = m.media_id
+			return s.queryMessages(ctx, messageSelectPrefix+`
 				WHERE m.channel_id = ? AND m.deleted_at IS NULL AND m.id < ? AND LOWER(m.body) LIKE ?
 				ORDER BY m.id DESC
 				LIMIT ?
 			`, channelID, beforeID, like, limit)
 		}
-		return s.queryMessages(ctx, `
-			SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-			       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-			       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-			FROM messages m
-			LEFT JOIN media_files f ON f.id = m.media_id
+		return s.queryMessages(ctx, messageSelectPrefix+`
 			WHERE m.channel_id = ? AND m.deleted_at IS NULL AND LOWER(m.body) LIKE ?
 			ORDER BY m.id DESC
 			LIMIT ?
 		`, channelID, like, limit)
 	}
 	if beforeID > 0 {
-		return s.queryMessages(ctx, `
-			SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-			       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-			       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-			FROM messages m
-			LEFT JOIN media_files f ON f.id = m.media_id
+		return s.queryMessages(ctx, messageSelectPrefix+`
 			WHERE m.channel_id = ? AND m.deleted_at IS NULL AND m.id < ?
 			ORDER BY m.id DESC
 			LIMIT ?
 		`, channelID, beforeID, limit)
 	}
-	return s.queryMessages(ctx, `
-		SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-		       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-		FROM messages m
-		LEFT JOIN media_files f ON f.id = m.media_id
+	return s.queryMessages(ctx, messageSelectPrefix+`
 		WHERE m.channel_id = ? AND m.deleted_at IS NULL
 		ORDER BY m.id DESC
 		LIMIT ?
@@ -185,24 +179,14 @@ func (s *Store) ListChannelMedia(ctx context.Context, channelID, kind string, li
 	}
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	if kind != "" {
-		return s.queryMessages(ctx, `
-			SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-			       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-			       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-			FROM messages m
-			INNER JOIN media_files f ON f.id = m.media_id
-			WHERE m.channel_id = ? AND m.deleted_at IS NULL AND m.kind = ?
+		return s.queryMessages(ctx, messageSelectPrefix+`
+			WHERE m.channel_id = ? AND m.deleted_at IS NULL AND m.media_id IS NOT NULL AND m.kind = ?
 			ORDER BY m.id DESC
 			LIMIT ?
 		`, channelID, kind, limit)
 	}
-	return s.queryMessages(ctx, `
-		SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-		       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-		FROM messages m
-		INNER JOIN media_files f ON f.id = m.media_id
-		WHERE m.channel_id = ? AND m.deleted_at IS NULL
+	return s.queryMessages(ctx, messageSelectPrefix+`
+		WHERE m.channel_id = ? AND m.deleted_at IS NULL AND m.media_id IS NOT NULL
 		ORDER BY m.id DESC
 		LIMIT ?
 	`, channelID, limit)
@@ -218,23 +202,13 @@ func (s *Store) ListMemories(ctx context.Context, albumID *int64, sortOrder stri
 		orderDir = "ASC"
 	}
 	if albumID != nil && *albumID > 0 {
-		return s.queryMessages(ctx, `
-			SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-			       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-			       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-			FROM messages m
-			LEFT JOIN media_files f ON f.id = m.media_id
+		return s.queryMessages(ctx, messageSelectPrefix+`
 			WHERE m.album_id = ? AND m.deleted_at IS NULL
 			ORDER BY m.id `+orderDir+`
 			LIMIT ?
 		`, *albumID, limit)
 	}
-	return s.queryMessages(ctx, `
-		SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
-		       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
-		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
-		FROM messages m
-		LEFT JOIN media_files f ON f.id = m.media_id
+	return s.queryMessages(ctx, messageSelectPrefix+`
 		WHERE (m.channel_id = 'memori' OR m.album_id IS NOT NULL) AND m.deleted_at IS NULL
 		ORDER BY m.id `+orderDir+`
 		LIMIT ?
@@ -270,14 +244,16 @@ func (s *Store) queryMessages(ctx context.Context, query string, args ...any) ([
 		var m Message
 		var replyTo, albumID, editedAt sql.NullInt64
 		var mediaID, fID, fThumb, fMime, fOrigName sql.NullString
-		var fSize, fDur sql.NullInt64
-		var fWidth, fHeight sql.NullInt64
+		var fSize, fDur, fWidth, fHeight sql.NullInt64
+		var f2ID, f2Thumb, f2Mime, f2OrigName sql.NullString
+		var f2Size, f2Dur, f2Width, f2Height sql.NullInt64
 		var isPinned int
 
 		if err := rows.Scan(
 			&m.ID, &m.ChannelID, &m.SenderID, &replyTo, &m.Kind, &m.Body,
 			&mediaID, &albumID, &isPinned, &m.CreatedAt, &editedAt,
 			&fID, &fThumb, &fMime, &fSize, &fOrigName, &fWidth, &fHeight, &fDur,
+			&f2ID, &f2Thumb, &f2Mime, &f2Size, &f2OrigName, &f2Width, &f2Height, &f2Dur,
 		); err != nil {
 			return nil, err
 		}
@@ -296,32 +272,8 @@ func (s *Store) queryMessages(ctx context.Context, query string, args ...any) ([
 		m.IsPinned = isPinned == 1
 		m.Reactions = make([]ReactionSummary, 0)
 
-		if fID.Valid && fID.String != "" {
-			att := &MediaAttachment{
-				ID:           fID.String,
-				URL:          "/api/media/" + fID.String,
-				MimeType:     fMime.String,
-				SizeBytes:    fSize.Int64,
-				OriginalName: fOrigName.String,
-			}
-			if fThumb.Valid && fThumb.String != "" {
-				tu := "/api/media/" + fID.String + "/thumb"
-				att.ThumbURL = &tu
-			}
-			if fWidth.Valid {
-				w := int(fWidth.Int64)
-				att.Width = &w
-			}
-			if fHeight.Valid {
-				h := int(fHeight.Int64)
-				att.Height = &h
-			}
-			if fDur.Valid {
-				d := fDur.Int64
-				att.DurationMs = &d
-			}
-			m.Media = att
-		}
+		m.Media = buildScannedMedia(fID, fThumb, fMime, fSize, fOrigName, fWidth, fHeight, fDur)
+		m.SecondaryMedia = buildScannedMedia(f2ID, f2Thumb, f2Mime, f2Size, f2OrigName, f2Width, f2Height, f2Dur)
 		msgs = append(msgs, m)
 		ids = append(ids, m.ID)
 	}
@@ -500,3 +452,38 @@ func (s *Store) ToggleReaction(ctx context.Context, messageID, userID int64, emo
 
 // Ensure ErrNotFound is referenced cleanly.
 var _ = errors.Is
+
+func buildScannedMedia(
+	fID, fThumb, fMime sql.NullString,
+	fSize sql.NullInt64,
+	fOrigName sql.NullString,
+	fWidth, fHeight, fDur sql.NullInt64,
+) *MediaAttachment {
+	if !fID.Valid || fID.String == "" {
+		return nil
+	}
+	att := &MediaAttachment{
+		ID:           fID.String,
+		URL:          "/api/media/" + fID.String,
+		MimeType:     fMime.String,
+		SizeBytes:    fSize.Int64,
+		OriginalName: fOrigName.String,
+	}
+	if fThumb.Valid && fThumb.String != "" {
+		tu := "/api/media/" + fID.String + "/thumb"
+		att.ThumbURL = &tu
+	}
+	if fWidth.Valid {
+		w := int(fWidth.Int64)
+		att.Width = &w
+	}
+	if fHeight.Valid {
+		h := int(fHeight.Int64)
+		att.Height = &h
+	}
+	if fDur.Valid {
+		d := fDur.Int64
+		att.DurationMs = &d
+	}
+	return att
+}

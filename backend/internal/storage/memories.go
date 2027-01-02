@@ -168,18 +168,20 @@ func (s *Store) ListLocketHistory(ctx context.Context, beforeID int64, limit int
 	var err error
 	if beforeID > 0 {
 		rows, err = s.readDB.QueryContext(ctx, `
-			SELECT h.id, h.media_id, h.caption, h.sender_id, h.created_at, f.thumb_path
+			SELECT h.id, h.media_id, h.secondary_media_id, h.caption, h.sender_id, h.created_at, f.thumb_path, f2.thumb_path
 			FROM locket_history h
 			LEFT JOIN media_files f ON f.id = h.media_id
+			LEFT JOIN media_files f2 ON f2.id = h.secondary_media_id
 			WHERE h.id < ?
 			ORDER BY h.id DESC
 			LIMIT ?
 		`, beforeID, limit)
 	} else {
 		rows, err = s.readDB.QueryContext(ctx, `
-			SELECT h.id, h.media_id, h.caption, h.sender_id, h.created_at, f.thumb_path
+			SELECT h.id, h.media_id, h.secondary_media_id, h.caption, h.sender_id, h.created_at, f.thumb_path, f2.thumb_path
 			FROM locket_history h
 			LEFT JOIN media_files f ON f.id = h.media_id
+			LEFT JOIN media_files f2 ON f2.id = h.secondary_media_id
 			ORDER BY h.id DESC
 			LIMIT ?
 		`, limit)
@@ -192,14 +194,22 @@ func (s *Store) ListLocketHistory(ctx context.Context, beforeID int64, limit int
 	items := make([]LocketHistoryItem, 0)
 	for rows.Next() {
 		var it LocketHistoryItem
-		var thumbPath sql.NullString
-		if err := rows.Scan(&it.ID, &it.MediaID, &it.Caption, &it.SenderID, &it.CreatedAt, &thumbPath); err != nil {
+		var secID, thumbPath, secThumbPath sql.NullString
+		if err := rows.Scan(&it.ID, &it.MediaID, &secID, &it.Caption, &it.SenderID, &it.CreatedAt, &thumbPath, &secThumbPath); err != nil {
 			return nil, err
 		}
 		it.URL = "/api/media/" + it.MediaID
 		if thumbPath.Valid && thumbPath.String != "" {
 			tu := "/api/media/" + it.MediaID + "/thumb"
 			it.ThumbURL = &tu
+		}
+		if secID.Valid && secID.String != "" {
+			it.SecondaryMediaID = secID.String
+			it.SecondaryURL = "/api/media/" + secID.String
+			if secThumbPath.Valid && secThumbPath.String != "" {
+				tu2 := "/api/media/" + secID.String + "/thumb"
+				it.SecondaryThumbURL = &tu2
+			}
 		}
 		items = append(items, it)
 	}
