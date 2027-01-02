@@ -113,6 +113,8 @@ class _ChatViewState extends State<ChatView> {
   bool _isTyping = false;
   bool _showStickerTray = false;
   bool _searchOpen = false;
+  bool _showScrollToBottom = false;
+  int _unreadBelowCount = 0;
   List<Message>? _searchResults;
 
   StreamSubscription<double>? _ampSub;
@@ -121,6 +123,7 @@ class _ChatViewState extends State<ChatView> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScrollChanged);
     widget.searchTrigger?.addListener(_onExternalSearchTrigger);
     widget.mediaGalleryTrigger?.addListener(_onExternalMediaTrigger);
     _ampSub = widget.voiceRecorder.amplitudeStream.listen((amp) {
@@ -149,6 +152,29 @@ class _ChatViewState extends State<ChatView> {
       _searchOpen = false;
       _searchResults = null;
       _searchCtrl.clear();
+      _showScrollToBottom = false;
+      _unreadBelowCount = 0;
+      _scrollToBottom(jump: true);
+    } else if (widget.messages.length > oldWidget.messages.length) {
+      final delta = widget.messages.length - oldWidget.messages.length;
+      if (_showScrollToBottom) {
+        _unreadBelowCount += delta;
+      } else {
+        _scrollToBottom();
+      }
+    }
+  }
+
+  void _onScrollChanged() {
+    if (!_scrollController.hasClients) return;
+    final awayFromBottom = _scrollController.offset > 180;
+    if (awayFromBottom != _showScrollToBottom) {
+      setState(() {
+        _showScrollToBottom = awayFromBottom;
+        if (!awayFromBottom) {
+          _unreadBelowCount = 0;
+        }
+      });
     }
   }
 
@@ -170,6 +196,7 @@ class _ChatViewState extends State<ChatView> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScrollChanged);
     widget.searchTrigger?.removeListener(_onExternalSearchTrigger);
     widget.mediaGalleryTrigger?.removeListener(_onExternalMediaTrigger);
     _ampSub?.cancel();
@@ -393,14 +420,23 @@ class _ChatViewState extends State<ChatView> {
     widget.onTypingChanged(next);
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool jump = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
+      if (!_scrollController.hasClients) return;
+      if (jump) {
+        _scrollController.jumpTo(0);
+      } else {
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
+          0,
+          duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
         );
+      }
+      if (mounted && (_showScrollToBottom || _unreadBelowCount > 0)) {
+        setState(() {
+          _showScrollToBottom = false;
+          _unreadBelowCount = 0;
+        });
       }
     });
   }
@@ -589,7 +625,7 @@ class _ChatViewState extends State<ChatView> {
                 ),
               ),
 
-            // Message Stream (WhatsApp Bubbles OR Discord Compact)
+            // Message Stream (WhatsApp Bubbles OR Discord Compact — bottom-anchored!)
             Expanded(
               child: displayMessages.isEmpty
                   ? CuteEmptyIllustration(
@@ -598,20 +634,24 @@ class _ChatViewState extends State<ChatView> {
                           ? 'Tidak ada pesan yang cocok dengan pencarianmu.'
                           : AppCopy.emptyChat,
                     )
-                  : Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: s.chatMaxWidth),
-                        child: ListView.builder(
-                          controller: _scrollController,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: s.sm,
-                            vertical: s.md,
-                          ),
-                          itemCount: displayMessages.length,
-                          itemBuilder: (context, index) {
-                            final msg = displayMessages[index];
-                            final prev =
-                                index > 0 ? displayMessages[index - 1] : null;
+                  : Stack(
+                      children: [
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: s.chatMaxWidth),
+                            child: ListView.builder(
+                              controller: _scrollController,
+                              reverse: true,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: s.sm,
+                                vertical: s.md,
+                              ),
+                              itemCount: displayMessages.length,
+                              itemBuilder: (context, revIndex) {
+                                final index = displayMessages.length - 1 - revIndex;
+                                final msg = displayMessages[index];
+                                final prev =
+                                    index > 0 ? displayMessages[index - 1] : null;
                             final showDatePill = msg.createdAt > 0 &&
                                 (prev == null ||
                                     prev.createdAt <= 0 ||
@@ -746,6 +786,70 @@ class _ChatViewState extends State<ChatView> {
                           },
                         ),
                       ),
+                    ),
+                        if (_showScrollToBottom)
+                          Positioned(
+                            right: s.md,
+                            bottom: s.md,
+                            child: Semantics(
+                              button: true,
+                              label: 'Ke pesan terbaru',
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Material(
+                                    color: c.bgSurface,
+                                    elevation: 4,
+                                    shape: CircleBorder(
+                                      side: BorderSide(color: c.borderHairline),
+                                    ),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        _scrollToBottom();
+                                      },
+                                      child: SizedBox(
+                                        width: 44,
+                                        height: 44,
+                                        child: Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          color: c.accentPrimary,
+                                          size: 26,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (_unreadBelowCount > 0)
+                                    Positioned(
+                                      right: -2,
+                                      top: -6,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: c.accentPrimary,
+                                          borderRadius: s.radiusPill,
+                                        ),
+                                        child: Text(
+                                          _unreadBelowCount > 99
+                                              ? '99+'
+                                              : '$_unreadBelowCount',
+                                          style: t.overline.copyWith(
+                                            color: c.accentOnPrimary,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
             ),
 

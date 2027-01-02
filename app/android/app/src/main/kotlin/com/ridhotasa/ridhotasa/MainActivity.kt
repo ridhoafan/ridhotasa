@@ -480,6 +480,11 @@ class MainActivity : FlutterActivity() {
                 result.success(tryEnterPipMode())
             }
 
+            "moveToBackground" -> {
+                moveTaskToBack(true)
+                result.success(true)
+            }
+
             else -> result.notImplemented()
         }
     }

@@ -58,12 +58,11 @@ class _InAppCallMiniplayerState extends State<InAppCallMiniplayer> {
 
         final showRemoteScreen = call.remoteScreenActive;
         final showRemoteCam = !showRemoteScreen && call.remoteCameraActive;
-        final showLocalCam =
-            !showRemoteScreen && !showRemoteCam && call.camOn;
-        final hasVideo = showRemoteScreen || showRemoteCam || showLocalCam;
+        final hasVideo = showRemoteScreen || showRemoteCam;
+        final partnerName = ctrl.partnerUser?.displayName ?? 'Pasangan';
 
         final miniW = showRemoteScreen ? 156.0 : 108.0;
-        final miniH = showRemoteScreen ? 96.0 : 162.0;
+        final miniH = showRemoteScreen ? 96.0 : 156.0;
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -132,35 +131,40 @@ class _InAppCallMiniplayerState extends State<InAppCallMiniplayer> {
                                   objectFit: RTCVideoViewObjectFit
                                       .RTCVideoViewObjectFitCover,
                                 )
-                              else if (showLocalCam)
-                                RTCVideoView(
-                                  ctrl.rtc.localCameraRenderer,
-                                  mirror: call.isFrontCamera,
-                                  objectFit: RTCVideoViewObjectFit
-                                      .RTCVideoViewObjectFitCover,
-                                )
                               else
                                 ColoredBox(
                                   color: c.bgRail,
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      MascotAvatarBadge(
-                                        character: mascotForUserSlot(
-                                          ctrl.partnerUser?.id ?? 2,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        MascotAvatarBadge(
+                                          character: mascotForUserSlot(
+                                            ctrl.partnerUser?.id ?? 2,
+                                          ),
+                                          mood: call.partnerInRoom
+                                              ? MascotMood.online
+                                              : MascotMood.offline,
+                                          size: 42,
+                                          showPresenceDot: false,
                                         ),
-                                        mood: MascotMood.online,
-                                        size: 46,
-                                      ),
-                                      SizedBox(height: s.xs),
-                                      Text(
-                                        ctrl.partnerUser?.displayName ??
-                                            'Pasangan',
-                                        style: t.labelSm,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
+                                        SizedBox(height: s.xxs),
+                                        Text(
+                                          call.partnerInRoom
+                                              ? 'Kamera mati'
+                                              : partnerName,
+                                          style: t.overline.copyWith(
+                                            color: c.textSecondary,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
 

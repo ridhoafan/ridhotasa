@@ -45,11 +45,13 @@ class RuangBerduaView extends StatefulWidget {
     super.key,
     required this.controller,
     this.isLandscapeCinema = false,
+    this.forceSystemPip = false,
     this.onToggleChatDrawer,
   });
 
   final AppController controller;
   final bool isLandscapeCinema;
+  final bool forceSystemPip;
   final VoidCallback? onToggleChatDrawer;
 
   @override
@@ -162,7 +164,7 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
         return ValueListenableBuilder<RtcCallState>(
           valueListenable: ctrl.rtc.state,
           builder: (context, call, _) {
-            if (inPip) {
+            if (inPip || widget.forceSystemPip) {
               return _buildSystemPipView(context, call);
             }
             if (!call.inRoom) {
@@ -178,10 +180,12 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
     );
   }
 
-  /// 100% full-bleed miniplayer view when Android enters System PiP mode.
+  /// 100% full-bleed partner-only miniplayer view when Android enters System PiP mode.
   Widget _buildSystemPipView(BuildContext context, RtcCallState call) {
     final ctrl = widget.controller;
     final c = context.colors;
+    final t = context.text;
+    final partnerName = ctrl.partnerUser?.displayName ?? 'Pasangan';
 
     if (call.remoteScreenActive) {
       return ColoredBox(
@@ -205,22 +209,35 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
         ),
       );
     }
-    if (call.camOn) {
-      return ColoredBox(
-        color: c.bgCanvas,
-        child: RepaintBoundary(
-          child: RTCVideoView(
-            ctrl.rtc.localCameraRenderer,
-            mirror: call.isFrontCamera,
-            objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-          ),
-        ),
-      );
-    }
     return ColoredBox(
       color: c.bgCanvas,
-      child: const Center(
-        child: MochiKopiPair(width: 112, height: 72, animate: false),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              MascotAvatarBadge(
+                character: mascotForUserSlot(ctrl.partnerUser?.id ?? 2),
+                mood: call.partnerInRoom
+                    ? MascotMood.online
+                    : MascotMood.offline,
+                size: 48,
+                showPresenceDot: false,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                call.partnerInRoom
+                    ? 'Kamera $partnerName mati'
+                    : 'Menunggu $partnerName...',
+                style: t.overline.copyWith(color: c.textSecondary),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1032,12 +1049,41 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
                 ),
               ),
               SizedBox(height: s.sm),
-              Text(
-                call.partnerInRoom
-                    ? 'Kamera kamu aktif. $partnerName sedang mendengarkan.'
-                    : 'Kamera kamu aktif. Menunggu $partnerName masuk ruang...',
-                style: t.bodySm,
-                textAlign: TextAlign.center,
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.xs),
+                decoration: BoxDecoration(
+                  color: c.bgSurface,
+                  borderRadius: s.radiusPill,
+                  border: Border.all(color: c.borderHairline),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      call.phase == RtcConnectionPhase.reconnecting
+                          ? Icons.wifi_tethering_error_rounded
+                          : (call.partnerInRoom
+                              ? Icons.videocam_off_outlined
+                              : Icons.hourglass_top_rounded),
+                      size: 16,
+                      color: call.phase == RtcConnectionPhase.reconnecting
+                          ? c.statusWarn
+                          : c.textSecondary,
+                    ),
+                    SizedBox(width: s.xs),
+                    Flexible(
+                      child: Text(
+                        call.phase == RtcConnectionPhase.reconnecting
+                            ? 'Menyambungkan ulang sinyal...'
+                            : (call.partnerInRoom
+                                ? 'Kamera $partnerName sedang dimatikan'
+                                : 'Menunggu $partnerName masuk ruang...'),
+                        style: t.bodySm,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1082,28 +1128,28 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
                     ),
                   ],
                 ),
-                Column(
-                  children: [
-                    MascotAvatarBadge(
-                      character: mascotForUserSlot(ctrl.partnerUser?.id ?? 2),
-                      mood: call.partnerInRoom
-                          ? MascotMood.online
-                          : MascotMood.offline,
-                      size: 88,
-                      showPresenceDot: false,
-                      audioLevelListenable: partnerLevelListenable,
-                    ),
-                    SizedBox(height: s.xs),
-                    Text(partnerName, style: t.titleSm),
-                  ],
-                ),
+                if (call.partnerInRoom)
+                  Column(
+                    children: [
+                      MascotAvatarBadge(
+                        character: mascotForUserSlot(ctrl.partnerUser?.id ?? 2),
+                        mood: MascotMood.online,
+                        size: 88,
+                        showPresenceDot: false,
+                        audioLevelListenable: partnerLevelListenable,
+                      ),
+                      SizedBox(height: s.xs),
+                      Text(partnerName, style: t.titleSm),
+                    ],
+                  ),
               ],
             ),
             SizedBox(height: s.lg),
             Text(
-              call.statusHint ??
-                  (call.partnerInRoom
-                      ? 'Lagi barengan di Ruang Berdua'
+              call.phase == RtcConnectionPhase.reconnecting
+                  ? 'Sinyal lagi goyang, nyambungin ulang pelan-pelan...'
+                  : (call.partnerInRoom
+                      ? 'Kamera $partnerName sedang dimatikan · Suara aktif'
                       : 'Menunggu $partnerName masuk ruang...'),
               style: t.bodySm,
               textAlign: TextAlign.center,
@@ -1353,12 +1399,24 @@ class _SplitCameraTile extends StatelessWidget {
               )
             else
               Center(
-                child: MascotAvatarBadge(
-                  character: mascotForUserSlot(userId),
-                  mood: isPartner ? MascotMood.nobar : MascotMood.online,
-                  size: 48,
-                  showPresenceDot: false,
-                  audioLevelListenable: audioLevelListenable,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    MascotAvatarBadge(
+                      character: mascotForUserSlot(userId),
+                      mood: isPartner ? MascotMood.nobar : MascotMood.online,
+                      size: 48,
+                      showPresenceDot: false,
+                      audioLevelListenable: audioLevelListenable,
+                    ),
+                    if (isPartner) ...[
+                      SizedBox(height: s.xxs),
+                      Text(
+                        'Kamera mati',
+                        style: t.overline.copyWith(color: c.textMuted),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             Positioned(

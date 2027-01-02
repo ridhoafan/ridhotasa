@@ -307,7 +307,7 @@ class AppController extends ChangeNotifier {
   bool _authSubmitting = false;
   String? _authError;
   String _serverUrl = kDefaultServerUrl;
-  String _appVersionLabel = '1.4.0+7';
+  String _appVersionLabel = '1.4.1+8';
   String? _deviceId;
 
   UserProfile? _selfUser;

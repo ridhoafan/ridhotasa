@@ -241,17 +241,46 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         }
 
         // System PiP mode renders RuangBerduaView full-bleed with zero app chrome
-        return ValueListenableBuilder<bool>(
-          valueListenable: ctrl.platform.pip.isInPipMode,
-          builder: (context, inPip, _) {
-            if (inPip) {
-              return Scaffold(
-                backgroundColor: context.colors.bgCanvas,
-                body: RuangBerduaView(controller: ctrl),
-              );
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            final call = ctrl.rtc.state.value;
+            if (call.inRoom) {
+              // NEVER kill an active call on Android Back / Samsung swipe-back!
+              final hasVideo = call.remoteCameraActive ||
+                  call.remoteScreenActive ||
+                  call.camOn ||
+                  call.screenOn;
+              if (hasVideo) {
+                unawaited(() async {
+                  final entered = await ctrl.platform.pip.enterPip();
+                  if (!entered) {
+                    await ctrl.platform.pip.moveToBackground();
+                  }
+                }());
+              } else {
+                unawaited(ctrl.platform.pip.moveToBackground());
+              }
+              return;
             }
+            if (_mobileTabIndex != 0) {
+              setState(() => _mobileTabIndex = 0);
+              return;
+            }
+            unawaited(ctrl.platform.pip.moveToBackground());
+          },
+          child: ValueListenableBuilder<bool>(
+            valueListenable: ctrl.platform.pip.isInPipMode,
+            builder: (context, inPip, _) {
+              if (inPip) {
+                return Scaffold(
+                  backgroundColor: context.colors.bgCanvas,
+                  body: RuangBerduaView(controller: ctrl, forceSystemPip: true),
+                );
+              }
 
-            return CallbackShortcuts(
+              return CallbackShortcuts(
               bindings: <ShortcutActivator, VoidCallback>{
                 const SingleActivator(
                   LogicalKeyboardKey.keyD,
@@ -283,6 +312,21 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   children: [
                     LayoutBuilder(
                       builder: (context, constraints) {
+                        // Bulletproof Android PiP fallback: if window shrinks to
+                        // PiP dimensions while inRoom, render ONLY full-bleed
+                        // partner video even if OEM delays onPictureInPictureModeChanged!
+                        if (ctrl.rtc.state.value.inRoom &&
+                            (constraints.maxWidth < 300 ||
+                                constraints.maxHeight < 320)) {
+                          return Scaffold(
+                            backgroundColor: context.colors.bgCanvas,
+                            body: RuangBerduaView(
+                              controller: ctrl,
+                              forceSystemPip: true,
+                            ),
+                          );
+                        }
+
                         final isDesktop = constraints.maxWidth >= 1024;
                         final isMobileLandscape = !isDesktop &&
                             constraints.maxWidth > constraints.maxHeight &&
@@ -317,7 +361,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                 ),
               ),
             );
-          },
+            },
+          ),
         );
       },
     );

@@ -33,6 +33,12 @@ class PipBridge {
     return ok ?? false;
   }
 
+  /// Moves the Android task to background without destroying the Activity or active call.
+  Future<void> moveToBackground() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    await NativeChannel.invoke<bool>('moveToBackground', null, false);
+  }
+
   void dispose() {
     _sub?.cancel();
     isInPipMode.dispose();

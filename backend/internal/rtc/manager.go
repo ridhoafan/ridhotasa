@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	DefaultReconnectGrace = 10 * time.Second
+	DefaultReconnectGrace = 5 * time.Minute
 	DefaultRingTimeout    = 45 * time.Second
 
 	ConnStateConnected    = "connected"

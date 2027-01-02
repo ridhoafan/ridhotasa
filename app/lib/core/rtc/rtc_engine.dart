@@ -699,17 +699,33 @@ class RtcEngine {
     final partner =
         room.participants.where((p) => p.userId != _selfUserId).firstOrNull;
     final partnerPresent = partner != null;
+    final wasPartnerPresent = state.value.partnerInRoom;
     final selfPresent = room.participants.any((p) => p.userId == _selfUserId);
     final epochChanged =
         room.callEpoch.isNotEmpty && room.callEpoch != state.value.callEpoch;
+
+    // Persistent Call Auto-Rejoin (v1.4.1): if we are locally inRoom but server
+    // dropped our slot after a network switch / WS reconnect, immediately rejoin!
+    if (state.value.inRoom && !selfPresent) {
+      _ws.sendRoomJoin(
+        callMode: state.value.camOn ? 'video' : 'voice',
+        muted: state.value.muted,
+        camOn: state.value.camOn,
+        sleepMode: state.value.sleepMode,
+      );
+      if (state.value.screenOn) {
+        _syncRoomMediaState();
+      }
+      return;
+    }
 
     var nextRemoteScreenActive = state.value.remoteScreenActive;
     var nextRemoteScreenAudio = state.value.remoteScreenAudioActive;
     var nextRemoteCameraActive = state.value.remoteCameraActive;
 
-    // P0 FIX (v1.4.0): WebRTC replaceTrack(null)/removeTrack often does not fire
+    // P0 FIX (v1.4.0/v1.4.1): WebRTC replaceTrack(null)/removeTrack often does not fire
     // remote track.onEnded immediately. Authoritatively sync remote screen & cam
-    // flags from room.state so stopping Share Screen always returns to normal VC!
+    // flags from room.state so stopping Share Screen or turning off camera NEVER freezes!
     if (partner != null && !partner.screenOn &&
         (nextRemoteScreenActive || _remoteScreenStream != null)) {
       remoteScreenRenderer.srcObject = null;
@@ -737,19 +753,25 @@ class RtcEngine {
     );
 
     if (state.value.inRoom && selfPresent && partnerPresent) {
-      if (_pc == null || epochChanged) {
-        unawaited(_startNegotiationForEpoch(room.callEpoch));
+      if (_pc == null || epochChanged || !wasPartnerPresent) {
+        // Fix Rejoin Split-Brain (v1.4.1): always tear down stale PeerConnection
+        // before fresh negotiation when partner rejoins or epoch changes!
+        unawaited(_resetAndNegotiateForEpoch(room.callEpoch));
       } else if (!state.value.polite &&
           state.value.phase == RtcConnectionPhase.joining) {
         unawaited(_createAndSendOffer());
       }
     } else if (state.value.inRoom && !partnerPresent) {
-      // Never kick the remaining partner (sleep-call survival)!
-      // Keep local voice room alive and wait for partner reconnect.
-      remoteCameraRenderer.srcObject = null;
-      remoteScreenRenderer.srcObject = null;
-      _remoteCameraStream = null;
-      _remoteScreenStream = null;
+      // Never kick the remaining partner (persistent call survival)!
+      // Reset stale PeerConnection cleanly so partner's future rejoin connects immediately.
+      if (_pc != null) {
+        unawaited(_resetPeerConnectionOnly());
+      } else {
+        remoteCameraRenderer.srcObject = null;
+        remoteScreenRenderer.srcObject = null;
+        _remoteCameraStream = null;
+        _remoteScreenStream = null;
+      }
       state.value = state.value.copyWith(
         phase: RtcConnectionPhase.joining,
         remoteCameraActive: false,
@@ -757,6 +779,52 @@ class RtcEngine {
         remoteScreenAudioActive: false,
         statusHint: 'Menunggu $_partnerName masuk ke Ruang Berdua...',
       );
+    }
+  }
+
+  Future<void> _resetAndNegotiateForEpoch(String epoch) async {
+    await _resetPeerConnectionOnly();
+    if (_disposed || !state.value.inRoom) return;
+    await _startNegotiationForEpoch(epoch);
+  }
+
+  /// Closes only the RTCPeerConnection & remote renderers while keeping local
+  /// mic, camera, screen share, and foreground service 100% alive!
+  Future<void> _resetPeerConnectionOnly() async {
+    telemetry.attachPeerConnection(null);
+    audioMixer.attachPartnerVoiceTrack(null);
+    audioMixer.attachRemoteScreenAudioTrack(null);
+    audioMixer.resetDucking();
+
+    final pc = _pc;
+    _pc = null;
+    if (pc != null) {
+      try {
+        await pc.close();
+      } catch (_) {}
+    }
+
+    _voiceSender = null;
+    _cameraSender = null;
+    _screenVideoSender = null;
+    _screenAudioSender = null;
+    _remoteVoiceStream = null;
+    _remoteCameraStream = null;
+    _remoteScreenStream = null;
+    _remoteTrackMeta.clear();
+    _remoteTracksById.clear();
+    _pendingRemoteCandidates.clear();
+    _hasRemoteDescription = false;
+    _makingOffer = false;
+    _ignoreOffer = false;
+    _isSettingRemoteAnswerPending = false;
+    _turnCapApplied = false;
+    _forceSdpBandwidthCap = false;
+    _windowsCapViolationCount = 0;
+
+    if (_renderersInitialized) {
+      remoteCameraRenderer.srcObject = null;
+      remoteScreenRenderer.srcObject = null;
     }
   }
 
@@ -1233,7 +1301,13 @@ class RtcEngine {
         state.value = state.value.copyWith(remoteScreenActive: false);
       };
     } else {
-      // Camera video track
+      // Camera video track — never bind stale track when partner camera is off
+      final partner = state.value.roomState.participants
+          .where((p) => p.userId != _selfUserId)
+          .firstOrNull;
+      if (partner != null && !partner.camOn) {
+        return;
+      }
       _remoteCameraStream = streams.isNotEmpty
           ? streams.first
           : await createLocalMediaStream('remote_camera');
@@ -1246,6 +1320,16 @@ class RtcEngine {
         remoteCameraRenderer.srcObject = null;
         _remoteCameraStream = null;
         state.value = state.value.copyWith(remoteCameraActive: false);
+      };
+      track.onMute = () {
+        final p = state.value.roomState.participants
+            .where((x) => x.userId != _selfUserId)
+            .firstOrNull;
+        if (p != null && !p.camOn) {
+          remoteCameraRenderer.srcObject = null;
+          _remoteCameraStream = null;
+          state.value = state.value.copyWith(remoteCameraActive: false);
+        }
       };
     }
   }
