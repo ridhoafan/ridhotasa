@@ -19,22 +19,27 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
-import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import android.util.Size
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Native CameraX 1.4.1 BeReal Dual-Camera Capture Activity for `ridhotasa`.
@@ -63,10 +68,13 @@ class BeRealCameraActivity : AppCompatActivity() {
     private var secondaryCapture: ImageCapture? = null
 
     private var isConcurrentActive = false
+    private var concurrentBroken = false
     private var swapped = false // false => Back is primary, Front is secondary
     private var flashMode = ImageCapture.FLASH_MODE_AUTO
     private var zoom2x = false
     private val isCapturing = AtomicBoolean(false)
+    private var streamWatchdog: Runnable? = null
+    private var bindGeneration = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -175,20 +183,18 @@ class BeRealCameraActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        root.addView(
-            secondaryCard,
-            FrameLayout.LayoutParams(dp(114), dp(152)).apply {
-                gravity = Gravity.TOP or Gravity.START
-                topMargin = dp(88)
-                marginStart = dp(16)
-            }
-        )
+        val secondaryParams = FrameLayout.LayoutParams(dp(114), dp(152)).apply {
+            gravity = Gravity.TOP or Gravity.START
+            topMargin = dp(124)
+            marginStart = dp(16)
+        }
+        root.addView(secondaryCard, secondaryParams)
 
         // Top Bar: Close | Title + Mode | Flash + Swap
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(42), dp(14), dp(10))
+            setPadding(dp(14), dp(16), dp(14), dp(10))
         }
 
         val closeBtn = makeCircleButton("✕") {
@@ -308,6 +314,17 @@ class BeRealCameraActivity : AppCompatActivity() {
             ).apply { gravity = Gravity.BOTTOM }
         )
 
+        // Apply real system bar insets so PiP never overlaps the top bar and
+        // the shutter button never touches the Android 3-button navigation bar.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topBar.setPadding(dp(14), sysBars.top + dp(12), dp(14), dp(8))
+            secondaryParams.topMargin = sysBars.top + dp(96)
+            secondaryCard.layoutParams = secondaryParams
+            bottomCol.setPadding(dp(16), dp(12), dp(16), sysBars.bottom + dp(28))
+            insets
+        }
+
         setContentView(root)
     }
 
@@ -341,8 +358,15 @@ class BeRealCameraActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    private fun cancelStreamWatchdog() {
+        streamWatchdog?.let { mainHandler.removeCallbacks(it) }
+        streamWatchdog = null
+    }
+
     private fun bindCameras() {
         val provider = cameraProvider ?: return
+        cancelStreamWatchdog()
+        val gen = ++bindGeneration
         provider.unbindAll()
         isConcurrentActive = false
         primaryCamera = null
@@ -352,54 +376,88 @@ class BeRealCameraActivity : AppCompatActivity() {
         val primaryFacing = if (swapped) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
         val secondaryFacing = if (swapped) CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT
 
-        // 1. Try true CameraX 1.4.1 ConcurrentCamera (simultaneous Back + Front)
-        val concurrentPair = findConcurrentPair(provider, primaryFacing, secondaryFacing)
+        // 1. Try true CameraX 1.4.1 ConcurrentCamera using ONLY 1 Preview stream per camera
+        // (guaranteed by Android Camera2 Concurrent Camera spec; binding ImageCapture on both
+        // lenses simultaneously fails asynchronously on many OEM HALs leaving black previews!).
+        val concurrentPair = if (!concurrentBroken) {
+            findConcurrentPair(provider, primaryFacing, secondaryFacing)
+        } else {
+            null
+        }
         if (concurrentPair != null) {
             try {
+                // Make secondaryCard VISIBLE *before* binding so TextureView creates its surface.
+                secondaryCard.visibility = View.VISIBLE
+
                 val (primarySelector, secondarySelector) = concurrentPair
-                val pPreview = Preview.Builder().build().also {
-                    it.surfaceProvider = primaryPreview.surfaceProvider
-                }
-                val pCapture = ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                    .setFlashMode(flashMode)
+                val previewRes = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(1280, 960),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                        )
+                    )
                     .build()
 
-                val sPreview = Preview.Builder().build().also {
-                    it.surfaceProvider = secondaryPreview.surfaceProvider
-                }
-                val sCapture = ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                val pPreview = Preview.Builder()
+                    .setResolutionSelector(previewRes)
                     .build()
+                    .also { it.surfaceProvider = primaryPreview.surfaceProvider }
+
+                val sPreview = Preview.Builder()
+                    .setResolutionSelector(previewRes)
+                    .build()
+                    .also { it.surfaceProvider = secondaryPreview.surfaceProvider }
 
                 val primaryConfig = ConcurrentCamera.SingleCameraConfig(
                     primarySelector,
-                    UseCaseGroup.Builder().addUseCase(pPreview).addUseCase(pCapture).build(),
+                    UseCaseGroup.Builder().addUseCase(pPreview).build(),
                     this
                 )
                 val secondaryConfig = ConcurrentCamera.SingleCameraConfig(
                     secondarySelector,
-                    UseCaseGroup.Builder().addUseCase(sPreview).addUseCase(sCapture).build(),
+                    UseCaseGroup.Builder().addUseCase(sPreview).build(),
                     this
                 )
 
                 val concurrentCamera = provider.bindToLifecycle(listOf(primaryConfig, secondaryConfig))
                 primaryCamera = concurrentCamera.cameras.firstOrNull()
-                primaryCapture = pCapture
-                secondaryCapture = sCapture
                 isConcurrentActive = true
 
-                secondaryCard.visibility = View.VISIBLE
                 statusPill.text = "2 Kamera Aktif · Ketuk kotak untuk tukar"
                 applyZoom()
+
+                // Watchdog: if OEM HAL silently rejects concurrent stream or doesn't reach STREAMING
+                // within 2s, automatically fall back to crisp Single-Camera + fast sequential capture
+                // so the viewfinder is NEVER stuck black!
+                concurrentCamera.cameras.forEach { cam ->
+                    cam.cameraInfo.cameraState.observe(this) { state ->
+                        if (gen == bindGeneration && isConcurrentActive && state.error != null) {
+                            concurrentBroken = true
+                            bindCameras()
+                        }
+                    }
+                }
+                val watchdog = Runnable {
+                    if (gen != bindGeneration || !isConcurrentActive || isCapturing.get()) return@Runnable
+                    val pStreaming = primaryPreview.previewStreamState.value == PreviewView.StreamState.STREAMING
+                    val sStreaming = secondaryPreview.previewStreamState.value == PreviewView.StreamState.STREAMING
+                    if (!pStreaming || !sStreaming) {
+                        concurrentBroken = true
+                        bindCameras()
+                    }
+                }
+                streamWatchdog = watchdog
+                mainHandler.postDelayed(watchdog, 2200L)
                 return
             } catch (_: Throwable) {
-                // Fall back gracefully to fast sequential capture if concurrent bind fails.
+                concurrentBroken = true
                 provider.unbindAll()
             }
         }
 
-        // 2. Seamless fast sequential dual-camera fallback
+        // 2. Crisp Single-Camera Live Preview + fast sequential dual-capture fallback
         try {
             val primarySelector = CameraSelector.Builder().requireLensFacing(primaryFacing).build()
             val pPreview = Preview.Builder().build().also {
@@ -481,53 +539,41 @@ class BeRealCameraActivity : AppCompatActivity() {
 
     private fun triggerCapture() {
         if (!isCapturing.compareAndSet(false, true)) return
+        cancelStreamWatchdog()
         shutterOuter.alpha = 0.55f
 
         val primaryFile = createOutputFile("primary")
         val secondaryFile = createOutputFile("secondary")
 
-        if (isConcurrentActive && primaryCapture != null && secondaryCapture != null) {
-            statusPill.text = "Menjepret 2 kamera sekaligus..."
-            val remaining = AtomicInteger(2)
-            val failed = AtomicBoolean(false)
-
-            val onDone = {
-                if (remaining.decrementAndGet() == 0) {
-                    mainHandler.post {
-                        if (failed.get() || !primaryFile.exists()) {
-                            // If concurrent capture errored on OEM driver, seamlessly fall back to sequential!
-                            captureSequential(primaryFile, secondaryFile)
-                        } else {
-                            finishWithResult(primaryFile, secondaryFile)
-                        }
-                    }
-                }
+        // When running Preview-only ConcurrentCamera, rebind primary lens cleanly for
+        // full-resolution ImageCapture, then immediately capture secondary lens!
+        if (isConcurrentActive && primaryCapture == null) {
+            val provider = cameraProvider
+            if (provider == null) {
+                resetCaptureState()
+                return
             }
-
-            primaryCapture?.takePicture(
-                ImageCapture.OutputFileOptions.Builder(primaryFile).build(),
-                cameraExecutor,
-                object : ImageCapture.OnImageSavedCallback {
-                    override fun onImageSaved(output: ImageCapture.OutputFileResults) = onDone()
-                    override fun onError(exc: ImageCaptureException) {
-                        failed.set(true)
-                        onDone()
-                    }
+            statusPill.text = "Memotret kamera utama..."
+            try {
+                provider.unbindAll()
+                val primaryFacing = if (swapped) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                val primarySelector = CameraSelector.Builder().requireLensFacing(primaryFacing).build()
+                val pPreview = Preview.Builder().build().also {
+                    it.surfaceProvider = primaryPreview.surfaceProvider
                 }
-            )
-
-            secondaryCapture?.takePicture(
-                ImageCapture.OutputFileOptions.Builder(secondaryFile).build(),
-                cameraExecutor,
-                object : ImageCapture.OnImageSavedCallback {
-                    override fun onImageSaved(output: ImageCapture.OutputFileResults) = onDone()
-                    override fun onError(exc: ImageCaptureException) {
-                        // Even if secondary failed, allow sequential fallback to capture both cleanly.
-                        failed.set(true)
-                        onDone()
-                    }
-                }
-            )
+                val pCapture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setFlashMode(flashMode)
+                    .build()
+                primaryCamera = provider.bindToLifecycle(this, primarySelector, pPreview, pCapture)
+                primaryCapture = pCapture
+                applyZoom()
+                mainHandler.postDelayed({
+                    captureSequential(primaryFile, secondaryFile)
+                }, 260L)
+            } catch (_: Throwable) {
+                resetCaptureState()
+            }
             return
         }
 
