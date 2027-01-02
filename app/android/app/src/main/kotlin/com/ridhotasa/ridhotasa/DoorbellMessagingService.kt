@@ -1,11 +1,7 @@
 package com.ridhotasa.ridhotasa
 
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.os.PowerManager
-import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -27,10 +23,24 @@ class DoorbellMessagingService : FirebaseMessagingService() {
                 val callId = data["call_id"] ?: ""
                 val callerName = data["caller_name"] ?: "Pasanganmu"
                 val mode = data["mode"] ?: "voice"
-                CallForegroundService.showIncomingCallNotification(this, callId, callerName, mode)
+                NotificationHelper.showIncomingCall(this, callId, callerName, mode)
             }
             "call_cancel" -> {
-                CallForegroundService.dismissIncomingCallNotification(this)
+                NotificationHelper.dismissIncomingCall(this)
+            }
+            "chat_message" -> {
+                val channelId = data["channel_id"] ?: "obrolan"
+                val channelName = data["channel_name"] ?: channelId
+                val senderName = data["sender_name"] ?: "Pasanganmu"
+                val body = data["body"] ?: "Mengirim pesan baru"
+                NotificationHelper.showChatMessage(this, channelId, channelName, senderName, body)
+            }
+            "locket_photo" -> {
+                applyWidgetSyncPayload(data)
+                WidgetSyncWorker.enqueueOneShot(applicationContext)
+                val senderName = data["sender_name"] ?: "Pasanganmu"
+                val caption = data["locket_caption"] ?: data["caption"] ?: ""
+                NotificationHelper.showLocketPhoto(this, senderName, caption, null)
             }
             "widget_sync" -> {
                 applyWidgetSyncPayload(data)
@@ -38,8 +48,8 @@ class DoorbellMessagingService : FirebaseMessagingService() {
             }
             "nudge" -> {
                 val senderName = data["sender_name"] ?: "Pasanganmu"
-                val text = data["message"] ?: "Kangen nih~ ♡"
-                showNudgeNotification(senderName, text)
+                val text = data["message"] ?: "Kangen nih~"
+                NotificationHelper.showKangen(this, senderName, text)
                 WidgetSyncWorker.enqueueOneShot(applicationContext)
             }
         }
@@ -77,28 +87,5 @@ class DoorbellMessagingService : FirebaseMessagingService() {
         data["in_voice_room"]?.let { editor.putBoolean("in_voice_room", it == "true") }
         editor.apply()
         RidhotasaWidgetProvider.updateAllWidgets(applicationContext)
-    }
-
-    private fun showNudgeNotification(senderName: String, text: String) {
-        CallForegroundService.ensureChannels(this)
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("action", "open_chat")
-        }
-        val pi = PendingIntent.getActivity(
-            this,
-            2101,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(this, CallForegroundService.CHANNEL_NUDGE)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("$senderName mengirim kangen ♡")
-            .setContentText(text)
-            .setAutoCancel(true)
-            .setContentIntent(pi)
-            .build()
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(CallForegroundService.NUDGE_NOTIFICATION_ID, notification)
     }
 }

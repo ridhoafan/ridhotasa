@@ -60,6 +60,7 @@ abstract final class WsEventTypes {
   // Chat, Spaces & Telemetry
   static const chatTyping = 'chat.typing';
   static const chatRead = 'chat.read';
+  static const chatReadReceipt = 'chat.read_receipt';
   static const chatMessageCreated = 'chat.message_created';
   static const chatMessageUpdated = 'chat.message_updated';
   static const chatMessageDeleted = 'chat.message_deleted';
@@ -191,6 +192,10 @@ class PresenceChangedPayload {
     required this.lastSeenAt,
     this.displayName,
     this.avatarUrl,
+    this.moodEmoji,
+    this.moodLabel,
+    this.moodNote,
+    this.moodUpdatedAt,
   });
 
   final int userId;
@@ -200,6 +205,10 @@ class PresenceChangedPayload {
   final int lastSeenAt;
   final String? displayName;
   final String? avatarUrl;
+  final String? moodEmoji;
+  final String? moodLabel;
+  final String? moodNote;
+  final int? moodUpdatedAt;
 
   factory PresenceChangedPayload.fromJson(Map<String, dynamic> json) {
     return PresenceChangedPayload(
@@ -210,6 +219,10 @@ class PresenceChangedPayload {
       lastSeenAt: (json['last_seen_at'] as num?)?.toInt() ?? 0,
       displayName: json['display_name'] as String?,
       avatarUrl: json['avatar_url'] as String?,
+      moodEmoji: json['mood_emoji'] as String?,
+      moodLabel: json['mood_label'] as String?,
+      moodNote: json['mood_note'] as String?,
+      moodUpdatedAt: (json['mood_updated_at'] as num?)?.toInt(),
     );
   }
 
@@ -221,6 +234,10 @@ class PresenceChangedPayload {
         'last_seen_at': lastSeenAt,
         if (displayName != null) 'display_name': displayName,
         if (avatarUrl != null) 'avatar_url': avatarUrl,
+        if (moodEmoji != null) 'mood_emoji': moodEmoji,
+        if (moodLabel != null) 'mood_label': moodLabel,
+        if (moodNote != null) 'mood_note': moodNote,
+        if (moodUpdatedAt != null) 'mood_updated_at': moodUpdatedAt,
       };
 }
 

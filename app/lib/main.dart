@@ -44,6 +44,7 @@ class _RidhotasaAppState extends State<RidhotasaApp>
     with WidgetsBindingObserver {
   late final AppController _controller;
   late final bool _ownsController;
+  late final Listenable _themeListenable;
 
   @override
   void initState() {
@@ -60,11 +61,18 @@ class _RidhotasaAppState extends State<RidhotasaApp>
       _ownsController = true;
       unawaited(_controller.bootstrap());
     }
+    _themeListenable = Listenable.merge([
+      _controller.themeController,
+      _controller.themeController.accent,
+      _controller.themeController.textScale,
+    ]);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !_controller.previewMode) {
+    final isForeground = state == AppLifecycleState.resumed;
+    _controller.setAppForeground(isForeground);
+    if (isForeground && !_controller.previewMode) {
       unawaited(_controller.platform.updater.resumePendingAndroidInstall());
     }
   }
@@ -80,15 +88,24 @@ class _RidhotasaAppState extends State<RidhotasaApp>
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<AppThemeMode>(
-      valueListenable: _controller.themeController,
-      builder: (context, mode, _) {
+    final tc = _controller.themeController;
+    return AnimatedBuilder(
+      animation: _themeListenable,
+      builder: (context, _) {
+        final scale = tc.textScale.value;
         return MaterialApp(
           title: AppCopy.appName,
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.build(mode),
+          theme: AppTheme.build(tc.value, accent: tc.accent.value),
           themeAnimationDuration: const Duration(milliseconds: 280),
           themeAnimationCurve: Curves.easeOutCubic,
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(textScaler: TextScaler.linear(scale)),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: AdaptiveShell(controller: _controller),
         );
       },

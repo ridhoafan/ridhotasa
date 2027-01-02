@@ -22,6 +22,8 @@ class LdrWidgetSnapshotData {
     this.nextMeetupAtMs,
     this.locketPhotoUrl,
     this.locketCaption = '',
+    this.partnerMoodEmoji = '',
+    this.partnerMoodLabel = '',
   });
 
   factory LdrWidgetSnapshotData.fromContractJson(Map<String, dynamic> json) {
@@ -38,6 +40,8 @@ class LdrWidgetSnapshotData {
       nextMeetupAtMs: (json['next_meetup_at'] as num?)?.toInt(),
       locketPhotoUrl: locket?['thumb_url'] as String? ?? locket?['url'] as String?,
       locketCaption: locket?['caption'] as String? ?? '',
+      partnerMoodEmoji: partner['mood_emoji'] as String? ?? '',
+      partnerMoodLabel: partner['mood_label'] as String? ?? '',
       updatedAtMs: (json['updated_at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
     );
   }
@@ -52,6 +56,8 @@ class LdrWidgetSnapshotData {
   final int? nextMeetupAtMs;
   final String? locketPhotoUrl;
   final String locketCaption;
+  final String partnerMoodEmoji;
+  final String partnerMoodLabel;
   final int updatedAtMs;
 }
 
@@ -99,6 +105,22 @@ class LdrHomeWidgetBridge {
     await NativeChannel.invoke<void>('clearWidgetBackgroundSync');
   }
 
+  /// Switches the 4x2 Android Home Screen Locket Widget style live:
+  /// `'full_photo'` (default Polaroid full-bleed), `'cozy_split'`, or `'minimal'`.
+  Future<void> setWidgetStyle(String style) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final normalized = switch (style) {
+      'cozy_split' || 'minimal' => style,
+      _ => 'full_photo',
+    };
+    try {
+      await HomeWidget.saveWidgetData<String>('widget_style', normalized);
+      await HomeWidget.updateWidget(androidName: androidWidgetProviderName);
+    } catch (e) {
+      debugPrint('[LdrHomeWidgetBridge] setWidgetStyle skipped: $e');
+    }
+  }
+
   Future<void> updateSnapshot(
     LdrWidgetSnapshotData snapshot, {
     String? baseUrl,
@@ -139,6 +161,8 @@ class LdrHomeWidgetBridge {
         HomeWidget.saveWidgetData<int>('next_meetup_at', snapshot.nextMeetupAtMs ?? 0),
         HomeWidget.saveWidgetData<String>('locket_caption', snapshot.locketCaption),
         HomeWidget.saveWidgetData<String>('locket_photo_path', localPhotoPath ?? ''),
+        HomeWidget.saveWidgetData<String>('partner_mood_emoji', snapshot.partnerMoodEmoji),
+        HomeWidget.saveWidgetData<String>('partner_mood_label', snapshot.partnerMoodLabel),
         HomeWidget.saveWidgetData<int>('updated_at', snapshot.updatedAtMs),
       ]);
       await HomeWidget.updateWidget(androidName: androidWidgetProviderName);

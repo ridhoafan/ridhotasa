@@ -306,3 +306,89 @@ func TestHub_V110_DiscordStyleCallLogLifecycle(t *testing.T) {
 		t.Fatalf("expected [CALL_ENDED:...] in chat.message_updated, got %s", string(updatedEnv.Payload))
 	}
 }
+
+func TestHub_V120_ChatReadReceiptBroadcast(t *testing.T) {
+	rtcMgr := rtc.NewManager(nil)
+	defer rtcMgr.Close()
+
+	var persistedCh string
+	var persistedUID int
+	var persistedMsgID int64
+
+	auth := &stubAuth{
+		tokens: map[string]ws.AuthIdentity{
+			"tok_u1": {UserID: 1, DeviceID: "dev_u1"},
+			"tok_u2": {UserID: 2, DeviceID: "dev_u2"},
+		},
+	}
+
+	hub := ws.NewHub(ws.HubConfig{
+		Auth:            auth,
+		RTC:             rtcMgr,
+		Sync:            syncengine.New(),
+		SkipOriginCheck: true,
+		Hooks: ws.Hooks{
+			GetUserProfiles: func(_ context.Context, userID int) (ws.UserProfile, ws.UserProfile, error) {
+				u1 := ws.UserProfile{ID: 1, Username: "ridho", DisplayName: "Ridho", Role: "admin", StatusPreset: "online", IsOnline: true}
+				u2 := ws.UserProfile{ID: 2, Username: "tasa", DisplayName: "Tasa", Role: "partner", StatusPreset: "online", IsOnline: true}
+				if userID == 1 {
+					return u1, u2, nil
+				}
+				return u2, u1, nil
+			},
+			OnChatRead: func(_ context.Context, userID int, channelID string, lastMessageID int64) {
+				persistedUID = userID
+				persistedCh = channelID
+				persistedMsgID = lastMessageID
+			},
+		},
+	})
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		hub.Shutdown(ctx)
+	}()
+
+	srv := httptest.NewServer(http.HandlerFunc(hub.ServeHTTP))
+	defer srv.Close()
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	c1, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer tok_u1"}},
+	})
+	if err != nil {
+		t.Fatalf("dial u1: %v", err)
+	}
+	defer c1.Close(websocket.StatusNormalClosure, "")
+	_ = waitForType(t, ctx, c1, "state.snapshot")
+
+	c2, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer tok_u2"}},
+	})
+	if err != nil {
+		t.Fatalf("dial u2: %v", err)
+	}
+	defer c2.Close(websocket.StatusNormalClosure, "")
+	_ = waitForType(t, ctx, c2, "state.snapshot")
+
+	// User 2 reads up to message 42 in #obrolan -> persists & broadcasts chat.read_receipt to user 1.
+	sendEnv(t, ctx, c2, "chat.read", ws.ChatReadPayload{
+		ChannelID:     "obrolan",
+		LastMessageID: 42,
+	})
+
+	rcptEnv := waitForType(t, ctx, c1, "chat.read_receipt")
+	var rcpt ws.ChatReadPayload
+	if err := json.Unmarshal(rcptEnv.Payload, &rcpt); err != nil {
+		t.Fatalf("decode chat.read_receipt: %v", err)
+	}
+	if rcpt.ChannelID != "obrolan" || rcpt.UserID != 2 || rcpt.LastMessageID != 42 {
+		t.Fatalf("unexpected chat.read_receipt: %+v", rcpt)
+	}
+	if persistedUID != 2 || persistedCh != "obrolan" || persistedMsgID != 42 {
+		t.Fatalf("OnChatRead not called with expected args: uid=%d ch=%q msg=%d", persistedUID, persistedCh, persistedMsgID)
+	}
+}

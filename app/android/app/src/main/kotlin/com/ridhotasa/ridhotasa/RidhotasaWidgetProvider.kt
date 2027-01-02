@@ -8,20 +8,26 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.net.Uri
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import java.io.File
 import kotlin.math.ceil
+import kotlin.math.max
 
 /**
- * 4x2 Android Home Screen LDR + Locket Photo Widget for `ridhotasa`.
+ * 4x2 Android Home Screen LDR + Locket Photo Widget for `ridhotasa` (v1.2.0).
  *
- * Crash-hardened: `HomeWidget.saveWidgetData` may store Dart `int` values as
- * `Long` or `Int` in `SharedPreferences`. All reads go through type-safe
- * `prefs.all[key]` helpers and full `try/catch` guards so the widget can never
- * crash the app or launcher.
+ * Supports 3 selectable visual styles (`full_photo` default, `cozy_split`, `minimal`)
+ * with pure-Kotlin `BitmapShader` rounded-corner photo rendering (zero `clipToOutline`
+ * launcher crashes) and type-safe `prefs.all` readers (zero `ClassCastException`).
  */
 class RidhotasaWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
@@ -57,42 +63,38 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun safeString(all: Map<String, *>, key: String, default: String): String {
-            return when (val v = all[key]) {
+        private fun safeString(all: Map<String, *>, key: String, default: String): String =
+            when (val v = all[key]) {
                 is String -> v
                 null -> default
                 else -> v.toString()
             }
-        }
 
-        private fun safeInt(all: Map<String, *>, key: String, default: Int): Int {
-            return when (val v = all[key]) {
+        private fun safeInt(all: Map<String, *>, key: String, default: Int): Int =
+            when (val v = all[key]) {
                 is Int -> v
                 is Long -> v.toInt()
                 is Number -> v.toInt()
                 is String -> v.toIntOrNull() ?: default
                 else -> default
             }
-        }
 
-        private fun safeLong(all: Map<String, *>, key: String, default: Long): Long {
-            return when (val v = all[key]) {
+        private fun safeLong(all: Map<String, *>, key: String, default: Long): Long =
+            when (val v = all[key]) {
                 is Long -> v
                 is Int -> v.toLong()
                 is Number -> v.toLong()
                 is String -> v.toLongOrNull() ?: default
                 else -> default
             }
-        }
 
-        private fun safeBool(all: Map<String, *>, key: String, default: Boolean): Boolean {
-            return when (val v = all[key]) {
+        private fun safeBool(all: Map<String, *>, key: String, default: Boolean): Boolean =
+            when (val v = all[key]) {
                 is Boolean -> v
                 is String -> v.equals("true", ignoreCase = true)
                 is Number -> v.toInt() != 0
                 else -> default
             }
-        }
 
         private fun renderWidget(
             context: Context,
@@ -103,6 +105,7 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val all = prefs.all
 
+                val style = safeString(all, "widget_style", "full_photo")
                 val partnerName = safeString(all, "partner_name", "ridhotasa").ifBlank { "ridhotasa" }
                 val statusPreset = safeString(all, "status_preset", "online")
                 val statusText = safeString(all, "status_text", "")
@@ -110,43 +113,79 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                 val pinnedNote = safeString(all, "pinned_note", "")
                 val dayCount = safeInt(all, "day_count", 0)
                 val nextMeetupAt = safeLong(all, "next_meetup_at", 0L)
+                val nextMeetupLabel = safeString(all, "next_meetup_label", "")
                 val locketCaption = safeString(all, "locket_caption", "")
                 val locketPhotoPath = safeString(all, "locket_photo_path", "")
+                val moodEmoji = safeString(all, "partner_mood_emoji", "")
+                val moodLabel = safeString(all, "partner_mood_label", "")
 
-                val views = RemoteViews(context.packageName, R.layout.ridhotasa_widget_layout)
+                val layoutId = when (style) {
+                    "cozy_split" -> R.layout.ridhotasa_widget_layout
+                    "minimal" -> R.layout.ridhotasa_widget_minimal
+                    else -> R.layout.ridhotasa_widget_full
+                }
 
-                views.setTextViewText(R.id.widget_partner_name, partnerName)
-                views.setTextViewText(
-                    R.id.widget_day_badge,
-                    if (dayCount > 0) "Hari ke-$dayCount" else "ridhotasa ♡"
-                )
-
+                val views = RemoteViews(context.packageName, layoutId)
+                val dayBadge = if (dayCount > 0) "Hari ke-$dayCount" else "ridhotasa"
                 val liveStatus = when {
-                    inVoiceRoom -> "🎙️ Di Ruang Berdua · Ketuk buat gabung"
+                    inVoiceRoom -> "🎙️ Di Ruang Berdua · Ketuk gabung"
+                    moodEmoji.isNotBlank() && moodLabel.isNotBlank() -> "$moodEmoji $moodLabel"
                     statusText.isNotBlank() -> "${presetEmoji(statusPreset)} $statusText"
                     else -> presetLabel(statusPreset)
                 }
-                views.setTextViewText(R.id.widget_status_line, liveStatus)
-
                 val noteLine = when {
+                    inVoiceRoom && style == "full_photo" -> "🎙️ $partnerName di Ruang Berdua · Ketuk gabung"
                     locketCaption.isNotBlank() -> "“$locketCaption”"
                     pinnedNote.isNotBlank() -> pinnedNote
-                    else -> "Ruang teduh cuma buat kita berdua ♡"
+                    else -> "Ruang teduh cuma buat kita berdua"
                 }
-                views.setTextViewText(R.id.widget_love_note, noteLine)
+                val meetupHint = formatMeetupCountdown(nextMeetupAt, nextMeetupLabel)
 
-                val meetupHint = formatMeetupCountdown(nextMeetupAt)
+                views.setTextViewText(R.id.widget_day_badge, dayBadge)
+                views.setTextViewText(R.id.widget_love_note, noteLine)
                 views.setTextViewText(R.id.widget_meetup_hint, meetupHint)
 
-                // Decode Locket photo thumbnail safely below Android's RemoteViews binder limit.
-                val bitmap = decodeScaledBitmap(locketPhotoPath, 256, 256)
-                if (bitmap != null) {
-                    views.setImageViewBitmap(R.id.widget_locket_image, bitmap)
-                    views.setViewVisibility(R.id.widget_locket_image, View.VISIBLE)
-                    views.setViewVisibility(R.id.widget_locket_placeholder, View.GONE)
-                } else {
-                    views.setViewVisibility(R.id.widget_locket_image, View.GONE)
-                    views.setViewVisibility(R.id.widget_locket_placeholder, View.VISIBLE)
+                when (style) {
+                    "cozy_split" -> {
+                        views.setTextViewText(R.id.widget_partner_name, partnerName)
+                        views.setTextViewText(R.id.widget_status_line, liveStatus)
+                        views.setTextViewText(
+                            R.id.widget_polaroid_tag,
+                            if (moodEmoji.isNotBlank()) "$moodEmoji $partnerName" else partnerName
+                        )
+                        val bmp = decodeAndRoundBitmap(locketPhotoPath, 320, 320, 24f)
+                        if (bmp != null) {
+                            views.setImageViewBitmap(R.id.widget_locket_image, bmp)
+                            views.setViewVisibility(R.id.widget_locket_image, View.VISIBLE)
+                            views.setViewVisibility(R.id.widget_locket_placeholder, View.GONE)
+                        } else {
+                            views.setViewVisibility(R.id.widget_locket_image, View.GONE)
+                            views.setViewVisibility(R.id.widget_locket_placeholder, View.VISIBLE)
+                        }
+                    }
+                    "minimal" -> {
+                        views.setTextViewText(R.id.widget_partner_name, partnerName)
+                        views.setTextViewText(R.id.widget_status_line, liveStatus)
+                    }
+                    else -> {
+                        // full_photo (Default)
+                        val pillText = if (moodEmoji.isNotBlank()) {
+                            "${presetEmoji(statusPreset)} $partnerName · $moodEmoji $moodLabel"
+                        } else {
+                            "${presetEmoji(statusPreset)} $partnerName · ${statusText.ifBlank { shortPreset(statusPreset) }}"
+                        }
+                        views.setTextViewText(R.id.widget_status_pill, pillText)
+
+                        val bmp = decodeAndRoundBitmap(locketPhotoPath, 512, 320, 44f)
+                        if (bmp != null) {
+                            views.setImageViewBitmap(R.id.widget_locket_image, bmp)
+                            views.setViewVisibility(R.id.widget_locket_image, View.VISIBLE)
+                            views.setViewVisibility(R.id.widget_locket_placeholder, View.GONE)
+                        } else {
+                            views.setViewVisibility(R.id.widget_locket_image, View.GONE)
+                            views.setViewVisibility(R.id.widget_locket_placeholder, View.VISIBLE)
+                        }
+                    }
                 }
 
                 // Card tap opens Ruang Berdua directly if partner is inside, else Chat.
@@ -170,6 +209,23 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 views.setOnClickPendingIntent(R.id.widget_root, openPi)
+
+                // Quick-Snap 📸 button launches straight into Locket Camera / Photo Editor!
+                val snapIntent = Intent(context, MainActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    data = Uri.parse("ridhotasa://open/locket")
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra("action", "open_locket")
+                }
+                val snapPi = PendingIntent.getActivity(
+                    context,
+                    4301 + appWidgetId,
+                    snapIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widget_snap_button, snapPi)
 
                 // 1-tap background "Kangen ♡" button
                 val kangenIntent = Intent(context, WidgetNudgeReceiver::class.java).apply {
@@ -197,6 +253,14 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
             else -> "○"
         }
 
+        private fun shortPreset(preset: String): String = when (preset) {
+            "online" -> "Online"
+            "busy" -> "Sibuk"
+            "nobar" -> "Nobar"
+            "sleep" -> "Tidur"
+            else -> "Off"
+        }
+
         private fun presetLabel(preset: String): String = when (preset) {
             "online" -> "● Lagi santai"
             "busy" -> "💻 Lagi sibuk"
@@ -205,15 +269,26 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
             else -> "○ Lagi off"
         }
 
-        private fun formatMeetupCountdown(nextMeetupAtMs: Long): String {
+        private fun formatMeetupCountdown(nextMeetupAtMs: Long, label: String): String {
             if (nextMeetupAtMs <= 0L) return ""
             val diffMs = nextMeetupAtMs - System.currentTimeMillis()
-            if (diffMs <= 0L) return "Hari ini ketemu! ✨"
+            val suffix = if (label.isNotBlank()) " · $label" else ""
+            if (diffMs <= 0L) return "Hari ini ketemu!$suffix"
             val days = ceil(diffMs / 86_400_000.0).toLong()
-            return "$days hari lagi ketemu"
+            return "H-$days$suffix"
         }
 
-        private fun decodeScaledBitmap(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
+        /**
+         * Decodes and center-crops [path] onto a rounded-corner ARGB_8888 bitmap
+         * using `BitmapShader` — works cleanly across every OEM Android launcher
+         * with zero `clipToOutline` RemoteViews crashes.
+         */
+        private fun decodeAndRoundBitmap(
+            path: String,
+            targetW: Int,
+            targetH: Int,
+            cornerRadiusPx: Float
+        ): Bitmap? {
             if (path.isBlank()) return null
             val file = File(path)
             if (!file.exists() || !file.canRead()) return null
@@ -221,20 +296,60 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
                 var sampleSize = 1
-                while (bounds.outHeight / sampleSize > reqHeight * 2 ||
-                    bounds.outWidth / sampleSize > reqWidth * 2
+                while (bounds.outHeight / sampleSize > targetH * 2 ||
+                    bounds.outWidth / sampleSize > targetW * 2
                 ) {
                     sampleSize *= 2
                 }
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.RGB_565
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
-                BitmapFactory.decodeFile(file.absolutePath, opts)
+                val src = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+                val rounded = roundCornerBitmap(src, targetW, targetH, cornerRadiusPx)
+                if (rounded !== src) {
+                    src.recycle()
+                }
+                rounded
             } catch (_: Throwable) {
                 null
             }
+        }
+
+        private fun roundCornerBitmap(
+            src: Bitmap,
+            targetW: Int,
+            targetH: Int,
+            cornerRadiusPx: Float
+        ): Bitmap {
+            val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+
+            val scale = max(
+                targetW.toFloat() / src.width.toFloat(),
+                targetH.toFloat() / src.height.toFloat()
+            )
+            val dx = (targetW - src.width * scale) * 0.5f
+            val dy = (targetH - src.height * scale) * 0.5f
+            val matrix = Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(dx, dy)
+            }
+            shader.setLocalMatrix(matrix)
+
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                this.shader = shader
+            }
+            canvas.drawRoundRect(
+                RectF(0f, 0f, targetW.toFloat(), targetH.toFloat()),
+                cornerRadiusPx,
+                cornerRadiusPx,
+                paint
+            )
+            return out
         }
     }
 }

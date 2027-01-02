@@ -396,14 +396,19 @@ func (a *authVerifierAdapter) ConsumeWSTicket(ticket string) (*ws.AuthIdentity, 
 
 func toWSProfile(p storage.UserProfile) ws.UserProfile {
 	return ws.UserProfile{
-		ID:           int(p.ID),
-		Username:     p.Username,
-		DisplayName:  p.DisplayName,
-		Role:         p.Role,
-		AvatarURL:    p.AvatarURL,
-		StatusPreset: p.StatusPreset,
-		StatusText:   p.StatusText,
-		IsOnline:     p.IsOnline,
-		LastSeenAt:   p.LastSeenAt,
+		ID:              int(p.ID),
+		Username:        p.Username,
+		DisplayName:     p.DisplayName,
+		Role:            p.Role,
+		AvatarURL:       p.AvatarURL,
+		StatusPreset:    p.StatusPreset,
+		StatusText:      p.StatusText,
+		IsOnline:        p.IsOnline,
+		LastSeenAt:      p.LastSeenAt,
+		MoodEmoji:       p.MoodEmoji,
+		MoodLabel:       p.MoodLabel,
+		MoodNote:        p.MoodNote,
+		MoodUpdatedAt:   p.MoodUpdatedAt,
+		StatusExpiresAt: p.StatusExpiresAt,
 	}
 }

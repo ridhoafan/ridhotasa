@@ -1,5 +1,5 @@
-/// Warm, cute Indonesian microcopy for `ridhotasa` (zero tech jargon, zero em-dashes,
-/// zero decorative emoji clutter in headings/buttons per anti-slop R-02 & R-04).
+/// Warm, cute Indonesian microcopy for `ridhotasa` v1.2.0
+/// (zero tech jargon, zero em-dashes per anti-slop R-02, zero decorative emoji clutter per R-04).
 class AppCopy {
   const AppCopy._();
 
@@ -134,6 +134,42 @@ class AppCopy {
     '\u{1F525}',
     '\u{1F37F}',
   ];
+
+  // Voice Note & Chat v1.2.0
+  static const String voiceNoteHoldHint = 'Ketuk atau tahan untuk rekam suara';
+  static const String voiceNoteCancelLabel = 'Batal';
+  static const String voiceNoteSendLabel = 'Kirim';
+  static const String voiceNoteCanceled = 'Rekaman suara dibatalkan.';
+  static const String copiedToClipboard = 'Pesan disalin ke papan klip.';
+  static const String editedLabel = '(diedit)';
+  static const String emptyMediaGallery = 'Belum ada media di ruang ini.';
+  static String searchPlaceholder(String channelName) =>
+      'Cari pesan di #$channelName...';
+
+  // Photo Editor v1.2.0
+  static const String cropHint = 'Geser sudut bingkai untuk atur ukuran foto';
+  static const String trashDropHint = 'Lepas di sini untuk hapus';
+
+  // Theme & Sound Studio v1.2.0
+  static const String studioTitle = 'Profil & Studio Kustomisasi';
+  static const String chooseAccentTitle = 'Pilih Warna Kita';
+  static const String wallpaperTitle = 'Wallpaper Obrolan';
+  static const String wallpaperDimTitle = 'Kegelapan Wallpaper';
+  static const String chatStyleWa = 'Bubble WA';
+  static const String chatStyleDiscord = 'Discord Kompak';
+  static const String soundNotifTitle = 'Suara & Notifikasi';
+  static const String quietHoursTitle = 'Jam Tenang';
+
+  // Milestones, Daily Mood & Date Roulette v1.2.0
+  static const String milestonesTitle = 'Hari Spesial Kita';
+  static const String addMilestoneCta = 'Tambah Momen';
+  static const String pinToWidgetLabel = 'Pasang di Widget';
+  static const String moodPromptTitle = 'Mood kamu hari ini?';
+  static const String moodNoteHint = 'Lagi ngerasa apa? (opsional)';
+  static const String dateRouletteTitle = 'Putar Ide Kencan';
+  static const String dateRoulettePrompt = 'Bingung mau ngapain bareng?';
+  static const String spinIdeaCta = 'Putar Ide!';
+  static const String sendToChatCta = 'Kirim ke #obrolan';
 
   // Locket, Kangen, Albums & Spaces
   static String locketSheetTitle(String partnerName) =>

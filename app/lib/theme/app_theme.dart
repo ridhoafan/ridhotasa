@@ -19,7 +19,15 @@ enum AppThemeMode {
 }
 
 class ThemeController extends ValueNotifier<AppThemeMode> {
-  ThemeController([super.initial = AppThemeMode.senja]);
+  ThemeController([
+    super.initial = AppThemeMode.senja,
+    AccentPalette initialAccent = AccentPalette.senjaApricot,
+    double initialTextScale = 1.0,
+  ])  : accent = ValueNotifier<AccentPalette>(initialAccent),
+        textScale = ValueNotifier<double>(initialTextScale);
+
+  final ValueNotifier<AccentPalette> accent;
+  final ValueNotifier<double> textScale;
 
   AppThemeMode _previousBeforeSleep = AppThemeMode.senja;
 
@@ -28,6 +36,14 @@ class ThemeController extends ValueNotifier<AppThemeMode> {
       _previousBeforeSleep = mode;
     }
     value = mode;
+  }
+
+  void setAccent(AccentPalette palette) {
+    accent.value = palette;
+  }
+
+  void setTextScale(double scale) {
+    textScale.value = scale.clamp(0.85, 1.25);
   }
 
   void enterSleepTheme() {
@@ -48,21 +64,35 @@ class ThemeController extends ValueNotifier<AppThemeMode> {
     final nextIndex = (modes.indexOf(value) + 1) % modes.length;
     setTheme(modes[nextIndex]);
   }
+
+  @override
+  void dispose() {
+    accent.dispose();
+    textScale.dispose();
+    super.dispose();
+  }
 }
 
 class AppTheme {
   const AppTheme._();
 
-  static AppColorsExtension colorsFor(AppThemeMode mode) {
-    return switch (mode) {
+  static AppColorsExtension colorsFor(
+    AppThemeMode mode, {
+    AccentPalette accent = AccentPalette.senjaApricot,
+  }) {
+    final base = switch (mode) {
       AppThemeMode.senja => AppColorsExtension.senja,
       AppThemeMode.lampuMati => AppColorsExtension.lampuMati,
       AppThemeMode.pagi => AppColorsExtension.pagi,
     };
+    return base.withAccentPalette(accent);
   }
 
-  static ThemeData build(AppThemeMode mode) {
-    final c = colorsFor(mode);
+  static ThemeData build(
+    AppThemeMode mode, {
+    AccentPalette accent = AccentPalette.senjaApricot,
+  }) {
+    final c = colorsFor(mode, accent: accent);
     final s = AppSpacingExtension.standard;
     final t = AppTypographyExtension.fromColors(c);
 

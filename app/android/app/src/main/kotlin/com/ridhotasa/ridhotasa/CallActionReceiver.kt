@@ -22,6 +22,7 @@ class CallActionReceiver : BroadcastReceiver() {
                 NativeEventDispatcher.emit(mapOf("event" to "call_action_hangup"))
             }
             ACTION_DECLINE -> {
+                NotificationHelper.dismissIncomingCall(context)
                 CallForegroundService.dismissIncomingCallNotification(context)
                 val callId = intent.getStringExtra("call_id") ?: ""
                 NativeEventDispatcher.emit(

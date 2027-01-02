@@ -377,6 +377,120 @@ func TestHTTPAPI_V110_MemoryAlbumsLocketHistoryAndProfileUpdate(t *testing.T) {
 	}
 }
 
+func TestHTTPAPI_V120_MilestonesMoodSearchMediaAndLocketPush(t *testing.T) {
+	env := newTestEnv(t)
+
+	loginResp := env.doJSON(t, http.MethodPost, "/api/auth/login", "", map[string]string{
+		"username": "ridho", "password": "ridho-dev", "device_name": "Win", "platform": "windows",
+	})
+	var adminAuth storage.AuthLoginResponse
+	_ = json.NewDecoder(loginResp.Body).Decode(&adminAuth)
+
+	// 1. Milestones CRUD + pinned widget sync
+	mRes := env.doJSON(t, http.MethodPost, "/api/ldr/milestones", adminAuth.AccessToken, map[string]any{
+		"title": "Ketemu Jogja", "target_date": "2027-07-20", "icon": "train", "kind": "countdown", "is_pinned_widget": true,
+	})
+	if mRes.Code != http.StatusCreated {
+		t.Fatalf("POST /api/ldr/milestones status=%d body=%s", mRes.Code, mRes.Body.String())
+	}
+	var ms storage.CoupleMilestone
+	_ = json.NewDecoder(mRes.Body).Decode(&ms)
+
+	listRes := env.doJSON(t, http.MethodGet, "/api/ldr/milestones", adminAuth.AccessToken, nil)
+	if listRes.Code != http.StatusOK {
+		t.Fatalf("GET /api/ldr/milestones status=%d", listRes.Code)
+	}
+
+	snapRes := env.doJSON(t, http.MethodGet, "/api/ldr/widget-snapshot", adminAuth.AccessToken, nil)
+	var snap storage.WidgetSnapshotResponse
+	_ = json.NewDecoder(snapRes.Body).Decode(&snap)
+	if snap.NextMeetupLabel != "Ketemu Jogja" {
+		t.Fatalf("expected widget snapshot next_meetup_label='Ketemu Jogja', got %q", snap.NextMeetupLabel)
+	}
+
+	patchMs := env.doJSON(t, http.MethodPatch, "/api/ldr/milestones/"+itoa64(ms.ID), adminAuth.AccessToken, map[string]any{
+		"title": "Ketemu Jogja Bareng",
+	})
+	if patchMs.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/ldr/milestones/{id} status=%d", patchMs.Code)
+	}
+	delMs := env.doJSON(t, http.MethodDelete, "/api/ldr/milestones/"+itoa64(ms.ID), adminAuth.AccessToken, nil)
+	if delMs.Code != http.StatusNoContent {
+		t.Fatalf("DELETE /api/ldr/milestones/{id} status=%d", delMs.Code)
+	}
+
+	// 2. Daily Mood Check-In & Status with expires_in_minutes
+	moodRes := env.doJSON(t, http.MethodPut, "/api/me/mood", adminAuth.AccessToken, map[string]string{
+		"mood_emoji": "🥰", "mood_label": "Kangen banget", "mood_note": "Pengen peluk",
+	})
+	if moodRes.Code != http.StatusOK {
+		t.Fatalf("PUT /api/me/mood status=%d body=%s", moodRes.Code, moodRes.Body.String())
+	}
+	var moodUser storage.UserProfile
+	_ = json.NewDecoder(moodRes.Body).Decode(&moodUser)
+	if moodUser.MoodEmoji != "🥰" || moodUser.MoodLabel != "Kangen banget" {
+		t.Fatalf("unexpected mood profile: %+v", moodUser)
+	}
+
+	stRes := env.doJSON(t, http.MethodPut, "/api/me/status", adminAuth.AccessToken, map[string]any{
+		"status_preset": "busy", "status_text": "Lagi rapat", "expires_in_minutes": 45,
+	})
+	if stRes.Code != http.StatusOK {
+		t.Fatalf("PUT /api/me/status status=%d", stRes.Code)
+	}
+
+	// 3. Channel topic + Search (?q=) + Shared Media Gallery (/media)
+	topRes := env.doJSON(t, http.MethodPatch, "/api/channels/obrolan", adminAuth.AccessToken, map[string]string{
+		"topic": "Ruang cerita kita berdua",
+	})
+	if topRes.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/channels/obrolan topic status=%d", topRes.Code)
+	}
+
+	_ = env.store.CreateMedia(context.Background(), storage.MediaRecord{
+		ID: "med_v120_img", UploaderID: 1, StoragePath: "media/v120.jpg",
+		OriginalName: "v120.jpg", MimeType: "image/jpeg", SizeBytes: 1024, SHA256: "v120",
+	})
+	_ = env.doJSON(t, http.MethodPost, "/api/channels/obrolan/messages", adminAuth.AccessToken, map[string]any{
+		"kind": "image", "body": "Foto kopi sore spesial", "media_id": "med_v120_img",
+	})
+
+	searchRes := env.doJSON(t, http.MethodGet, "/api/channels/obrolan/messages?q=spesial", adminAuth.AccessToken, nil)
+	if searchRes.Code != http.StatusOK || !bytes.Contains(searchRes.Body.Bytes(), []byte("spesial")) {
+		t.Fatalf("search failed: status=%d body=%s", searchRes.Code, searchRes.Body.String())
+	}
+
+	mediaRes := env.doJSON(t, http.MethodGet, "/api/channels/obrolan/media?kind=image&limit=10", adminAuth.AccessToken, nil)
+	if mediaRes.Code != http.StatusOK || !bytes.Contains(mediaRes.Body.Bytes(), []byte("med_v120_img")) {
+		t.Fatalf("channel media gallery failed: status=%d body=%s", mediaRes.Code, mediaRes.Body.String())
+	}
+
+	// 4. Locket photo dispatches push.SendLocketPhoto (recorded as type "locket_photo")
+	locketRes := env.doJSON(t, http.MethodPost, "/api/ldr/locket", adminAuth.AccessToken, map[string]string{
+		"media_id": "med_v120_img", "caption": "Kopi buat Tasa",
+	})
+	if locketRes.Code != http.StatusOK {
+		t.Fatalf("POST /api/ldr/locket status=%d", locketRes.Code)
+	}
+	deadline := time.Now().Add(time.Second)
+	foundLocketPush := false
+	for time.Now().Before(deadline) {
+		for _, r := range env.notifier.Recorded() {
+			if r.Type == "locket_photo" && r.TargetUserID == 2 {
+				foundLocketPush = true
+				break
+			}
+		}
+		if foundLocketPush {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !foundLocketPush {
+		t.Fatalf("expected NoopNotifier to record locket_photo push, got %+v", env.notifier.Recorded())
+	}
+}
+
 func itoa64(v int64) string {
 	return json.Number(bytes.TrimSpace(mustMarshal(v))).String()
 }

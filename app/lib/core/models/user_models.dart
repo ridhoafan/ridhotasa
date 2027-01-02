@@ -40,6 +40,11 @@ class UserProfile {
     required this.statusText,
     required this.isOnline,
     required this.lastSeenAt,
+    this.moodEmoji = '',
+    this.moodLabel = '',
+    this.moodNote = '',
+    this.moodUpdatedAt = 0,
+    this.statusExpiresAt,
   });
 
   final int id;
@@ -51,10 +56,16 @@ class UserProfile {
   final String statusText;
   final bool isOnline;
   final int lastSeenAt;
+  final String moodEmoji;
+  final String moodLabel;
+  final String moodNote;
+  final int moodUpdatedAt;
+  final int? statusExpiresAt;
 
   bool get isAdmin => role == 'admin' || id == 1;
   bool get isPoliteRtcPeer => id == 2;
   int get userSlot => id == 2 ? 1 : 0;
+  bool get hasMood => moodEmoji.isNotEmpty || moodLabel.isNotEmpty;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     return UserProfile(
@@ -67,6 +78,11 @@ class UserProfile {
       statusText: (json['status_text'] as String?) ?? '',
       isOnline: (json['is_online'] as bool?) ?? false,
       lastSeenAt: (json['last_seen_at'] as num?)?.toInt() ?? 0,
+      moodEmoji: (json['mood_emoji'] as String?) ?? '',
+      moodLabel: (json['mood_label'] as String?) ?? '',
+      moodNote: (json['mood_note'] as String?) ?? '',
+      moodUpdatedAt: (json['mood_updated_at'] as num?)?.toInt() ?? 0,
+      statusExpiresAt: (json['status_expires_at'] as num?)?.toInt(),
     );
   }
 
@@ -80,6 +96,11 @@ class UserProfile {
         'status_text': statusText,
         'is_online': isOnline,
         'last_seen_at': lastSeenAt,
+        if (moodEmoji.isNotEmpty) 'mood_emoji': moodEmoji,
+        if (moodLabel.isNotEmpty) 'mood_label': moodLabel,
+        if (moodNote.isNotEmpty) 'mood_note': moodNote,
+        if (moodUpdatedAt > 0) 'mood_updated_at': moodUpdatedAt,
+        if (statusExpiresAt != null) 'status_expires_at': statusExpiresAt,
       };
 
   UserProfile copyWith({
@@ -92,6 +113,11 @@ class UserProfile {
     String? statusText,
     bool? isOnline,
     int? lastSeenAt,
+    String? moodEmoji,
+    String? moodLabel,
+    String? moodNote,
+    int? moodUpdatedAt,
+    Object? statusExpiresAt = _sentinel,
   }) {
     return UserProfile(
       id: id ?? this.id,
@@ -105,6 +131,13 @@ class UserProfile {
       statusText: statusText ?? this.statusText,
       isOnline: isOnline ?? this.isOnline,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+      moodEmoji: moodEmoji ?? this.moodEmoji,
+      moodLabel: moodLabel ?? this.moodLabel,
+      moodNote: moodNote ?? this.moodNote,
+      moodUpdatedAt: moodUpdatedAt ?? this.moodUpdatedAt,
+      statusExpiresAt: identical(statusExpiresAt, _sentinel)
+          ? this.statusExpiresAt
+          : statusExpiresAt as int?,
     );
   }
 
@@ -120,7 +153,12 @@ class UserProfile {
           statusPreset == other.statusPreset &&
           statusText == other.statusText &&
           isOnline == other.isOnline &&
-          lastSeenAt == other.lastSeenAt;
+          lastSeenAt == other.lastSeenAt &&
+          moodEmoji == other.moodEmoji &&
+          moodLabel == other.moodLabel &&
+          moodNote == other.moodNote &&
+          moodUpdatedAt == other.moodUpdatedAt &&
+          statusExpiresAt == other.statusExpiresAt;
 
   @override
   int get hashCode => Object.hash(
@@ -133,6 +171,11 @@ class UserProfile {
         statusText,
         isOnline,
         lastSeenAt,
+        moodEmoji,
+        moodLabel,
+        moodNote,
+        moodUpdatedAt,
+        statusExpiresAt,
       );
 }
 

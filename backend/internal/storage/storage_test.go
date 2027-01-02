@@ -324,3 +324,113 @@ func TestV110_LocketHistoryPagination(t *testing.T) {
 		t.Fatalf("ListLocketHistory page2: err=%v items=%+v", err, page2)
 	}
 }
+
+func TestV120_MilestonesMoodSearchMediaAndReadReceipts(t *testing.T) {
+	store := openTestStore(t)
+	seedTwoUsers(t, store)
+	ctx := context.Background()
+
+	// 1. Couple Milestones CRUD + pinned widget sync to couple_meta
+	m1, err := store.CreateMilestone(ctx, storage.CoupleMilestone{
+		Title: "Liburan Bali", TargetDate: "2027-06-14", Icon: "plane", Kind: "countdown", IsPinnedWidget: true, CreatedBy: 1,
+	})
+	if err != nil || !m1.IsPinnedWidget {
+		t.Fatalf("CreateMilestone m1: err=%v m=%+v", err, m1)
+	}
+	m2, err := store.CreateMilestone(ctx, storage.CoupleMilestone{
+		Title: "Anniversary ke-3", TargetDate: "2027-08-01", Icon: "heart", Kind: "anniversary", IsPinnedWidget: true, CreatedBy: 2,
+	})
+	if err != nil || !m2.IsPinnedWidget {
+		t.Fatalf("CreateMilestone m2: err=%v m=%+v", err, m2)
+	}
+
+	// Pinning m2 must automatically unpin m1 and sync couple_meta.next_meetup_label.
+	list, err := store.ListMilestones(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("ListMilestones: err=%v len=%d", err, len(list))
+	}
+	pinnedCount := 0
+	for _, it := range list {
+		if it.IsPinnedWidget {
+			pinnedCount++
+			if it.ID != m2.ID {
+				t.Fatalf("expected only m2 pinned, found %+v", it)
+			}
+		}
+	}
+	if pinnedCount != 1 {
+		t.Fatalf("pinnedCount = %d, want 1", pinnedCount)
+	}
+	snap, err := store.GetWidgetSnapshot(ctx, 1, true, false)
+	if err != nil || snap.NextMeetupLabel != "Anniversary ke-3" {
+		t.Fatalf("widget snapshot meetup not synced: err=%v label=%q", err, snap.NextMeetupLabel)
+	}
+
+	if err := store.DeleteMilestone(ctx, m1.ID); err != nil {
+		t.Fatalf("DeleteMilestone: %v", err)
+	}
+
+	// 2. Daily Mood Check-In + auto-expiring status
+	u1, err := store.UpdateUserMood(ctx, 1, "☕", "Lagi santai", "Ngopi sore")
+	if err != nil || u1.MoodEmoji != "☕" || u1.MoodLabel != "Lagi santai" || u1.MoodNote != "Ngopi sore" {
+		t.Fatalf("UpdateUserMood: err=%v u=%+v", err, u1)
+	}
+	pastExp := int64(1000) // already expired unix ms
+	u1Exp, err := store.UpdateUserStatusWithExpiry(ctx, 1, "busy", "Meeting bentar", &pastExp)
+	if err != nil {
+		t.Fatalf("UpdateUserStatusWithExpiry: %v", err)
+	}
+	prof := u1Exp.ToProfile(true)
+	if prof.StatusPreset != "online" || prof.StatusText != "" {
+		t.Fatalf("expected expired status to lazily reset in ToProfile, got preset=%q text=%q", prof.StatusPreset, prof.StatusText)
+	}
+
+	// 3. Channel topic + PartnerLastReadID + Search + Media Gallery
+	topic := "Obrolan harian kita"
+	ch, err := store.UpdateChannelWithTopic(ctx, "obrolan", nil, nil, &topic, nil)
+	if err != nil || ch.Topic != topic {
+		t.Fatalf("UpdateChannelWithTopic: err=%v ch=%+v", err, ch)
+	}
+
+	_ = store.CreateMedia(ctx, storage.MediaRecord{
+		ID: "med_gal_1", UploaderID: 1, StoragePath: "media/gal1.jpg",
+		OriginalName: "gal1.jpg", MimeType: "image/jpeg", SizeBytes: 512, SHA256: "gal1",
+	})
+	mid := "med_gal_1"
+	msg1, _ := store.CreateMessage(ctx, storage.CreateMessageInput{
+		ChannelID: "obrolan", SenderID: 1, Kind: "text", Body: "Halo sayang, kangen makan ramen!",
+	})
+	_, _ = store.CreateMessage(ctx, storage.CreateMessageInput{
+		ChannelID: "obrolan", SenderID: 2, Kind: "image", Body: "Foto kucing gemes", MediaID: &mid,
+	})
+
+	// Partner (user 2) marks channel read at msg1.ID -> user 1's ListChannels reports PartnerLastReadID >= msg1.ID.
+	if err := store.MarkChannelRead(ctx, "obrolan", 2, msg1.ID); err != nil {
+		t.Fatalf("MarkChannelRead: %v", err)
+	}
+	channels, err := store.ListChannels(ctx, 1)
+	if err != nil {
+		t.Fatalf("ListChannels: %v", err)
+	}
+	foundRead := false
+	for _, c := range channels {
+		if c.ID == "obrolan" && c.PartnerLastReadID >= msg1.ID {
+			foundRead = true
+		}
+	}
+	if !foundRead {
+		t.Fatalf("expected obrolan PartnerLastReadID >= %d, got %+v", msg1.ID, channels)
+	}
+
+	// Search q="RAMEN" (case-insensitive).
+	found, err := store.ListMessagesFiltered(ctx, "obrolan", "RAMEN", 0, 20)
+	if err != nil || len(found) != 1 || found[0].ID != msg1.ID {
+		t.Fatalf("ListMessagesFiltered(RAMEN): err=%v found=%+v", err, found)
+	}
+
+	// Channel Media Gallery.
+	gallery, err := store.ListChannelMedia(ctx, "obrolan", "image", 20)
+	if err != nil || len(gallery) != 1 || gallery[0].Media == nil || gallery[0].Media.ID != "med_gal_1" {
+		t.Fatalf("ListChannelMedia: err=%v gallery=%+v", err, gallery)
+	}
+}

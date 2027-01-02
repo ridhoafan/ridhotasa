@@ -153,6 +153,18 @@ func (f *FCMNotifier) SendWidgetSync(ctx context.Context, targetUserID int64, p 
 	})
 }
 
+func (f *FCMNotifier) SendLocketPhoto(ctx context.Context, targetUserID int64, p LocketPushPayload) error {
+	return f.sendToUser(ctx, targetUserID, "3600s", map[string]string{
+		"type":        "locket_photo",
+		"media_id":    p.MediaID,
+		"url":         p.URL,
+		"thumb_url":   p.ThumbURL,
+		"caption":     p.Caption,
+		"sender_name": p.SenderName,
+		"sent_at_ms":  strconv.FormatInt(p.SentAtMs, 10),
+	})
+}
+
 func (f *FCMNotifier) sendToUser(ctx context.Context, targetUserID int64, ttl string, data map[string]string) error {
 	if f.store == nil {
 		return nil

@@ -119,3 +119,30 @@ All mascots are pure Flutter `CustomPainter` vector illustrations (zero external
 - `F` — Toggle Cinema Mode during Video / Nobar
 - `Escape` — Exit Cinema Mode / close active drawer or modal
 - Every icon-only button carries explicit `Semantics(label: ...)` and `Tooltip` in warm Indonesian.
+
+
+---
+
+## v1.2.0 Additions ("WhatsApp × Discord" Cozy Sanctuary & Theme Studio)
+
+### 1. Theme & Accent Studio (`AccentPalette` × 3 Base Themes)
+- **3 Base Themes**: `Senja` (default dark cozy), `Lampu Mati` (true `#000000` OLED Sleep Mode), `Pagi` (warm sunlit paper).
+- **6 Curated WCAG-AA (`>= 4.5:1`) Couple Accent Palettes**: `Senja Apricot`, `Sakura Rose`, `Matcha Sage`, `Lavender Dusk`, `Ocean Twilight`, `Caramel Honey` — plus `selfBubbleBg` / `partnerBubbleBg` tokens derived strictly via `AppColors.withAccentPalette(...)` (zero hardcoded hex literals in `app/lib/ui/`).
+- **Text Scale**: `0.9` (Kompak) / `1.0` (Normal) / `1.15` (Nyaman) applied live via `MediaQuery.textScaler`.
+
+### 2. Mobile Navigation Overhaul (Zero Triple Top Bar)
+- Replaced the stacked 3-bar mobile header with a **single `56dp` WhatsApp × Discord AppBar** (`[☰]` Drawer trigger + Partner Avatar & live status/typing + Call / Locket / Overflow Menu).
+- **Discord-Style Slide-Out Left Drawer**: Couple Header Banner (`Hari ke-N` + pinned `H-N` milestone), live **Ruang Suara** card, **Ruang Obrolan** channel list (`+ Ruang Baru`, long-press rename/delete), **Ruang Bareng** shortcuts, and sticky bottom **Studio Kustomisasi** bar.
+- **Persistent Slim Voice Room Floating Dock**: Visible above the 3-tab bottom bar (`Obrolan`, `Ruang`, `Kita`) whenever you are in call OR your partner is waiting inside `Ruang Berdua`.
+
+### 3. WhatsApp × Discord Chat & Voice Notes
+- **Chat Wallpapers** (`ChatWallpaperLayer`, `RepaintBoundary` isolated): Solid, 3 procedural `CustomPainter` patterns (`doodles`, `stars`, `hearts`), or custom gallery photo + dim slider.
+- **Dual Bubble Style**: `Bubble WA` (right/left bubbles, asymmetric tails, `✓` / `✓✓` read receipts, date divider pills) or `Discord Kompak` (full-width editorial stream).
+- **Gestures & Composer**: Swipe-Right-to-Reply, Double-Tap `❤️`, Copy & Edit (`(diedit)`), In-Chat Search, Shared Media Gallery, and Unified Floating Pill Composer with dynamic Send / Hold-to-Record Voice Note Mic + playable `VoiceNoteBubble` (`1x / 1.5x / 2x`).
+
+### 4. Interactive Crop-Box Photo Editor (`PhotoEditorScreen`)
+- `_CropBoxOverlayPainter` (`RepaintBoundary` isolated): 4 visible L-shaped corner brackets (`48dp` hit zones), 4 edge bars, 65% outer dim mask, 3×3 rule-of-thirds grid, drag-to-move crop frame, aspect presets (`Bebas`, `1:1`, `4:3`, `16:9`, `9:16`), Rotate 90°, Reset, Undo, `44dp` Draw swatches, Draggable Text & Kopi/Mochi Stickers + red Trash Drop-Zone, and true offscreen `ui.PictureRecorder` cropped PNG export.
+
+### 5. Full-Screen `Profil & Studio Kustomisasi` & LDR Delights
+- 3 focused tabs (`Tampilan` + 3 Android Locket Widget style previews, `Suara & Notif` + instant `Tes` sound previews + Quiet Hours + Android Keep-Alive toggle, `Profil` + 1:1 Avatar Editor + Daily Mood + Auto-Expire Status + Pairing Code + 7-tap Hidden Tech Inspector unlock).
+- **LDR Delights**: `CoupleMilestonesView` (`Hari Spesial Kita` + Pin to Widget), `DailyMoodCard`, and `DateRouletteCard` (`Putar Ide Kencan`) inside Checklist.

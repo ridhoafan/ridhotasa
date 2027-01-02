@@ -778,11 +778,14 @@ func (h *Hub) dispatch(ctx context.Context, c *clientConn, env Envelope) {
 		if err := json.Unmarshal(env.Payload, &p); err != nil {
 			return
 		}
+		if p.ChannelID == "" || p.LastMessageID <= 0 {
+			return
+		}
 		p.UserID = c.userID
-		if h.hooks.OnChatRead != nil && p.ChannelID != "" && p.LastMessageID > 0 {
+		if h.hooks.OnChatRead != nil {
 			h.hooks.OnChatRead(ctx, c.userID, p.ChannelID, p.LastMessageID)
 		}
-		h.BroadcastToUser(rtc.PartnerUserID(c.userID), "chat.read", p)
+		h.BroadcastToUser(rtc.PartnerUserID(c.userID), "chat.read_receipt", p)
 
 	case "telemetry.subscribe":
 		var p TelemetrySubscribePayload

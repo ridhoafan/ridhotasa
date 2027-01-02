@@ -29,15 +29,20 @@ type OutgoingEnvelope struct {
 
 // UserProfile matches contracts/openapi.yaml UserProfile & ws_state_snapshot.json.
 type UserProfile struct {
-	ID           int     `json:"id"`
-	Username     string  `json:"username"`
-	DisplayName  string  `json:"display_name"`
-	Role         string  `json:"role"`
-	AvatarURL    *string `json:"avatar_url"`
-	StatusPreset string  `json:"status_preset"`
-	StatusText   string  `json:"status_text"`
-	IsOnline     bool    `json:"is_online"`
-	LastSeenAt   int64   `json:"last_seen_at"`
+	ID              int     `json:"id"`
+	Username        string  `json:"username"`
+	DisplayName     string  `json:"display_name"`
+	Role            string  `json:"role"`
+	AvatarURL       *string `json:"avatar_url"`
+	StatusPreset    string  `json:"status_preset"`
+	StatusText      string  `json:"status_text"`
+	IsOnline        bool    `json:"is_online"`
+	LastSeenAt      int64   `json:"last_seen_at"`
+	MoodEmoji       string  `json:"mood_emoji,omitempty"`
+	MoodLabel       string  `json:"mood_label,omitempty"`
+	MoodNote        string  `json:"mood_note,omitempty"`
+	MoodUpdatedAt   int64   `json:"mood_updated_at,omitempty"`
+	StatusExpiresAt *int64  `json:"status_expires_at,omitempty"`
 }
 
 // StateSnapshotPayload matches contracts/examples/ws_state_snapshot.json.

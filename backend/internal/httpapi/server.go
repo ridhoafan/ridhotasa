@@ -128,11 +128,12 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/devices/fcm-token", s.requireAuth(s.handleUpdateFCMToken))
 	mux.HandleFunc("DELETE /api/devices/{id}", s.requireAuth(s.handleDeleteDevice))
 
-	// Users & Status
+	// Users, Status & Daily Mood
 	mux.HandleFunc("GET /api/me", s.requireAuth(s.handleGetMe))
 	mux.HandleFunc("GET /api/partner", s.requireAuth(s.handleGetPartner))
 	mux.HandleFunc("PATCH /api/me/profile", s.requireAuth(s.handleUpdateProfile))
 	mux.HandleFunc("PUT /api/me/status", s.requireAuth(s.handleUpdateStatus))
+	mux.HandleFunc("PUT /api/me/mood", s.requireAuth(s.handleUpdateMood))
 
 	// Channels (starter + custom CRUD)
 	mux.HandleFunc("GET /api/channels", s.requireAuth(s.handleListChannels))
@@ -140,8 +141,9 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/channels/{id}", s.requireAuth(s.handleUpdateChannel))
 	mux.HandleFunc("DELETE /api/channels/{id}", s.requireAuth(s.handleDeleteChannel))
 
-	// Messages
+	// Messages & Shared Channel Media Gallery
 	mux.HandleFunc("GET /api/channels/{id}/messages", s.requireAuth(s.handleListMessages))
+	mux.HandleFunc("GET /api/channels/{id}/media", s.requireAuth(s.handleListChannelMedia))
 	mux.HandleFunc("POST /api/channels/{id}/messages", s.requireAuth(s.handleCreateMessage))
 	mux.HandleFunc("PATCH /api/messages/{id}", s.requireAuth(s.handleUpdateMessage))
 	mux.HandleFunc("DELETE /api/messages/{id}", s.requireAuth(s.handleDeleteMessage))
@@ -177,6 +179,12 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ldr/checklist", s.requireAuth(s.handleCreateChecklist))
 	mux.HandleFunc("PATCH /api/ldr/checklist/{id}", s.requireAuth(s.handleUpdateChecklist))
 	mux.HandleFunc("DELETE /api/ldr/checklist/{id}", s.requireAuth(s.handleDeleteChecklist))
+
+	// Couple Milestones (v1.2.0)
+	mux.HandleFunc("GET /api/ldr/milestones", s.requireAuth(s.handleListMilestones))
+	mux.HandleFunc("POST /api/ldr/milestones", s.requireAuth(s.handleCreateMilestone))
+	mux.HandleFunc("PATCH /api/ldr/milestones/{id}", s.requireAuth(s.handleUpdateMilestone))
+	mux.HandleFunc("DELETE /api/ldr/milestones/{id}", s.requireAuth(s.handleDeleteMilestone))
 
 	// RTC & Telemetry (bridged with go-rtc)
 	mux.HandleFunc("GET /api/rtc/ice-config", s.requireAuth(s.handleGetICEConfig))

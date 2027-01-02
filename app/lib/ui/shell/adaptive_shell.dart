@@ -1,30 +1,34 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/models/models.dart';
+import '../../core/network/session_store.dart';
 import '../../core/rtc/rtc.dart';
 import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
 import '../screens/auth_screen.dart';
 import '../screens/chat_view.dart';
+import '../screens/customization_screen.dart';
 import '../screens/ruang_berdua_view.dart';
-import '../screens/settings_sheet.dart';
 import '../screens/spaces_view.dart';
 import '../state/app_controller.dart';
 import '../widgets/create_channel_dialog.dart';
+import '../widgets/ldr_delights_widgets.dart';
 import '../widgets/locket_send_sheet.dart';
 import '../widgets/partner_presence_card.dart';
 import '../widgets/tech_inspector_drawer.dart';
 import '../widgets/updater_widgets.dart';
 
-enum _DesktopSection { channel, checklist, ruang }
+enum _DesktopSection { channel, checklist, milestones, ruang }
 
-/// Responsive root shell for `ridhotasa` v1.1.0:
+/// Responsive **WhatsApp × Discord** root shell for `ridhotasa` v1.2.0:
 /// - `>= 1024dp`: Windows Desktop 2-pane cozy split + Cinema Mode + shortcuts
-/// - `< 720dp`: Android Portrait 3-tab bottom nav (`Obrolan`, `Ruang`, `Bareng`)
+/// - `< 1024dp` Portrait: Single `56dp` WhatsApp×Discord AppBar + Discord Slide-Out
+///   Left Drawer + Persistent Voice Room Floating Dock + 3-Tab Bottom Nav (`Obrolan`, `Ruang`, `Kita`)
 /// - Landscape while in call/nobar: full-bleed auto-Cinema / Split-Frame Mode
 /// - Android System PiP: 100% full-bleed video with zero chrome
 class AdaptiveShell extends StatefulWidget {
@@ -38,30 +42,83 @@ class AdaptiveShell extends StatefulWidget {
 
 class _AdaptiveShellState extends State<AdaptiveShell> {
   StreamSubscription<String>? _toastSub;
+  StreamSubscription<String>? _openChatSub;
+  StreamSubscription<void>? _openLocketSub;
+  StreamSubscription<Uri?>? _widgetClickSub;
+
+  final ValueNotifier<int> _chatSearchTrigger = ValueNotifier<int>(0);
+  final ValueNotifier<int> _chatMediaTrigger = ValueNotifier<int>(0);
 
   // Desktop navigation state
   _DesktopSection _desktopSection = _DesktopSection.channel;
   bool _railCollapsed = false;
   bool _desktopChatDrawerOpen = false;
 
-  // Mobile navigation state (0 = Obrolan, 1 = Ruang, 2 = Bareng)
+  // Mobile navigation state (0 = Obrolan, 1 = Ruang, 2 = Kita)
   int _mobileTabIndex = 0;
-  int _barengSegment = 0; // 0 = Watchlist, 1 = Memori, 2 = Checklist
+  int _kitaSegment = 0; // 0 = Watchlist, 1 = Memori, 2 = Checklist, 3 = Momen
 
   @override
   void initState() {
     super.initState();
-    _toastSub = widget.controller.toastStream.listen((msg) {
+    final ctrl = widget.controller;
+    _toastSub = ctrl.toastStream.listen((msg) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(msg)));
     });
+
+    if (!ctrl.previewMode) {
+      _openChatSub = ctrl.platform.notifications.onOpenChatRequested.listen((
+        channelId,
+      ) {
+        if (!mounted) return;
+        setState(() {
+          _desktopSection = _DesktopSection.channel;
+          _mobileTabIndex = 0;
+        });
+        unawaited(ctrl.selectChannel(channelId));
+      });
+      _openLocketSub =
+          ctrl.platform.notifications.onOpenLocketRequested.listen((_) {
+        if (!mounted || !ctrl.isAuthenticated) return;
+        unawaited(_openLocketSheet(context));
+      });
+      _widgetClickSub = ctrl.platform.homeWidget.widgetClicks.listen((uri) {
+        _handleWidgetDeepLink(uri);
+      });
+      unawaited(
+        ctrl.platform.homeWidget.getInitialWidgetClick().then((uri) {
+          if (mounted) _handleWidgetDeepLink(uri);
+        }),
+      );
+    }
+  }
+
+  void _handleWidgetDeepLink(Uri? uri) {
+    if (uri == null || !widget.controller.isAuthenticated) return;
+    final raw = uri.toString().toLowerCase();
+    if (raw.contains('locket')) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openLocketSheet(context));
+      });
+    } else if (raw.contains('ruang')) {
+      setState(() {
+        _desktopSection = _DesktopSection.ruang;
+        _mobileTabIndex = 1;
+      });
+    }
   }
 
   @override
   void dispose() {
     _toastSub?.cancel();
+    _openChatSub?.cancel();
+    _openLocketSub?.cancel();
+    _widgetClickSub?.cancel();
+    _chatSearchTrigger.dispose();
+    _chatMediaTrigger.dispose();
     super.dispose();
   }
 
@@ -72,6 +129,26 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     if (ctx == null) return false;
     return ctx.widget is EditableText ||
         ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  Channel _resolvedChatChannel() {
+    final ctrl = widget.controller;
+    if (ctrl.activeChannel != null && ctrl.activeChannel!.kind == 'chat') {
+      return ctrl.activeChannel!;
+    }
+    return ctrl.channels.firstWhere(
+      (c) => c.kind == 'chat',
+      orElse: () => const Channel(
+        id: 'obrolan',
+        slug: 'obrolan',
+        name: 'obrolan',
+        kind: 'chat',
+        icon: 'chat_bubble',
+        isSystem: true,
+        position: 0,
+        createdAt: 0,
+      ),
+    );
   }
 
   @override
@@ -385,11 +462,20 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                 }),
                 _RailTile(
                   icon: Icons.checklist_rounded,
-                  label: 'Checklist Bareng',
+                  label: 'Checklist & Ide Kencan',
                   collapsed: _railCollapsed,
                   selected: _desktopSection == _DesktopSection.checklist,
                   onTap: () => setState(
                     () => _desktopSection = _DesktopSection.checklist,
+                  ),
+                ),
+                _RailTile(
+                  icon: Icons.event_available_rounded,
+                  label: AppCopy.milestonesTitle,
+                  collapsed: _railCollapsed,
+                  selected: _desktopSection == _DesktopSection.milestones,
+                  onTap: () => setState(
+                    () => _desktopSection = _DesktopSection.milestones,
                   ),
                 ),
                 SizedBox(height: s.sm),
@@ -486,7 +572,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               children: [
                 InkWell(
                   borderRadius: s.radiusPill,
-                  onTap: () => _openSettings(context),
+                  onTap: () => _openCustomizationStudio(context),
                   child: Padding(
                     padding: EdgeInsets.all(s.xxs),
                     child: MascotAvatarBadge(
@@ -500,7 +586,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   SizedBox(width: s.xs),
                   Expanded(
                     child: InkWell(
-                      onTap: () => _openSettings(context),
+                      onTap: () => _openCustomizationStudio(context),
                       borderRadius: s.radiusSm,
                       child: Padding(
                         padding: EdgeInsets.symmetric(vertical: s.xxs),
@@ -528,9 +614,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     icon: const Icon(Icons.contrast_rounded, size: 18),
                   ),
                   IconButton(
-                    tooltip: 'Pengaturan',
-                    onPressed: () => _openSettings(context),
-                    icon: const Icon(Icons.settings_outlined, size: 18),
+                    tooltip: AppCopy.studioTitle,
+                    onPressed: () => _openCustomizationStudio(context),
+                    icon: const Icon(Icons.tune_rounded, size: 18),
                   ),
                 ],
               ],
@@ -555,10 +641,15 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     if (_desktopSection == _DesktopSection.checklist) {
       return ChecklistView(
         items: ctrl.checklist,
+        watchlist: ctrl.watchlist,
         onAdd: ctrl.addChecklistItem,
         onToggle: ctrl.toggleChecklistItem,
         onDelete: ctrl.deleteChecklistItem,
+        onSendToChat: _sendIdeaToChat,
       );
+    }
+    if (_desktopSection == _DesktopSection.milestones) {
+      return _buildMilestonesPane(context);
     }
 
     final active = ctrl.activeChannel;
@@ -577,7 +668,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   }
 
   // ===========================================================================
-  // ANDROID MOBILE LAYOUT (Portrait 3-Tab + Landscape Auto-Cinema / Split-Frame)
+  // ANDROID MOBILE LAYOUT (WhatsApp × Discord Single 56dp AppBar + Drawer + Dock)
   // ===========================================================================
 
   Widget _buildMobileLayout(BuildContext context, {required bool isLandscape}) {
@@ -585,7 +676,6 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     final s = context.space;
     final t = context.text;
     final ctrl = widget.controller;
-    final self = ctrl.selfUser!;
     final partner = ctrl.partnerUser!;
 
     Widget mobileBody;
@@ -599,10 +689,14 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         ),
       );
     } else {
+      final activeChat = _resolvedChatChannel();
+      final dayCount = ctrl.widgetSnapshot?.dayCount ?? 0;
+
       mobileBody = Scaffold(
         backgroundColor: c.bgCanvas,
+        drawer: _buildMobileDiscordDrawer(context),
         appBar: PreferredSize(
-          preferredSize: const Size.fromHeight(62),
+          preferredSize: const Size.fromHeight(56),
           child: Container(
             decoration: BoxDecoration(
               color: c.bgRail,
@@ -610,38 +704,165 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             ),
             child: SafeArea(
               bottom: false,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: s.sm),
+              child: SizedBox(
+                height: 56,
                 child: Row(
                   children: [
-                    Expanded(
-                      child: PartnerTopPill(
-                        partner: partner,
-                        inVoiceRoom: ctrl.rtc.state.value.partnerInRoom ||
-                            (ctrl.widgetSnapshot?.inVoiceRoom ?? false),
-                        resolveMediaUrl: ctrl.api.resolveUrl,
-                        mediaHeaders: ctrl.api.authHeaders(),
-                        onSendKangen: ctrl.sendKangen,
-                        onTapPartner: () => setState(() => _mobileTabIndex = 1),
+                    // 1. Discord Slide-Out Drawer Trigger
+                    Builder(
+                      builder: (drawerCtx) => Semantics(
+                        button: true,
+                        label: 'Buka menu ruang',
+                        child: IconButton(
+                          tooltip: 'Menu ruang',
+                          onPressed: () => Scaffold.of(drawerCtx).openDrawer(),
+                          icon: const Icon(Icons.menu_rounded),
+                        ),
                       ),
                     ),
-                    SizedBox(width: s.xs),
-                    Semantics(
-                      button: true,
-                      label: 'Buka pengaturan dan profil',
+
+                    // 2. Partner Avatar + Channel / Section Title + Live Status
+                    Expanded(
                       child: InkWell(
-                        borderRadius: s.radiusPill,
-                        onTap: () => _openSettings(context),
+                        borderRadius: s.radiusMd,
+                        onTap: () => setState(
+                          () => _mobileTabIndex = _mobileTabIndex == 1 ? 0 : 1,
+                        ),
                         child: Padding(
-                          padding: EdgeInsets.all(s.xxs),
-                          child: MascotAvatarBadge(
-                            character: mascotForUserSlot(self.id),
-                            mood: mascotMoodFromPreset(self.statusPreset),
-                            size: 36,
-                            showPresenceDot: false,
+                          padding: EdgeInsets.symmetric(vertical: s.xxs),
+                          child: Row(
+                            children: [
+                              _buildCompactPartnerAvatar(
+                                context,
+                                partner: partner,
+                                inRoom: ctrl.rtc.state.value.partnerInRoom ||
+                                    (ctrl.widgetSnapshot?.inVoiceRoom ?? false),
+                              ),
+                              SizedBox(width: s.xs),
+                              Expanded(
+                                child: ValueListenableBuilder<bool>(
+                                  valueListenable: ctrl.partnerTyping,
+                                  builder: (_, typing, __) {
+                                    final titleText = switch (_mobileTabIndex) {
+                                      0 => '# ${activeChat.name}',
+                                      1 => AppCopy.roomTitle,
+                                      _ => 'Ruang Kita',
+                                    };
+                                    final subtitleText = typing
+                                        ? '${partner.displayName} mengetik...'
+                                        : _mobileTabIndex == 2 && dayCount > 0
+                                            ? 'Hari ke-$dayCount bersama'
+                                            : partner.statusText.isNotEmpty
+                                                ? partner.statusText
+                                                : AppCopy.statusLabel(
+                                                    partner.statusPreset,
+                                                  );
+                                    return Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          titleText,
+                                          style: t.titleSm,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        Text(
+                                          subtitleText,
+                                          style: t.overline.copyWith(
+                                            color: typing
+                                                ? c.accentPrimary
+                                                : c.textSecondary,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
+                    ),
+
+                    // 3. Compact WhatsApp-style Actions (Call + Locket + More)
+                    IconButton(
+                      tooltip: 'Masuk Ruang Berdua',
+                      onPressed: () {
+                        setState(() => _mobileTabIndex = 1);
+                        if (!ctrl.rtc.state.value.inRoom) {
+                          unawaited(ctrl.joinRuangBerdua());
+                        }
+                      },
+                      icon: const Icon(Icons.call_outlined, size: 21),
+                    ),
+                    IconButton(
+                      tooltip: 'Kirim Foto Locket',
+                      onPressed: () => _openLocketSheet(context),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 21),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Opsi lainnya',
+                      icon: const Icon(Icons.more_vert_rounded, size: 21),
+                      onSelected: (action) {
+                        switch (action) {
+                          case 'search':
+                            _chatSearchTrigger.value++;
+                          case 'media':
+                            _chatMediaTrigger.value++;
+                          case 'kangen':
+                            unawaited(
+                              ctrl.sendKangen(AppCopy.defaultKangen),
+                            );
+                          case 'studio':
+                            unawaited(_openCustomizationStudio(context));
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        if (_mobileTabIndex == 0) ...const [
+                          PopupMenuItem(
+                            value: 'search',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.search_rounded),
+                              title: Text('Cari pesan'),
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'media',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.photo_library_outlined),
+                              title: Text('Galeri media'),
+                            ),
+                          ),
+                        ],
+                        const PopupMenuItem(
+                          value: 'kangen',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.favorite_border_rounded),
+                            title: Text('Kirim Kangen'),
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'studio',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.tune_rounded),
+                            title: Text(AppCopy.studioTitle),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -659,21 +880,26 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               child: IndexedStack(
                 index: _mobileTabIndex,
                 children: [
-                  _buildMobileChatTab(context),
+                  _buildActiveChat(context, compact: true),
                   RuangBerduaView(
                     controller: ctrl,
                     onToggleChatDrawer: () =>
                         _openMobileInCallChatSheet(context),
                   ),
-                  _buildMobileBarengTab(context),
+                  _buildMobileKitaTab(context),
                 ],
               ),
             ),
 
+            // Persistent Slim Voice Room Floating Dock (active call OR partner waiting inside)
             ValueListenableBuilder<RtcCallState>(
               valueListenable: ctrl.rtc.state,
               builder: (context, call, _) {
-                if (!call.inRoom || _mobileTabIndex == 1) {
+                final partnerWaiting = !call.inRoom &&
+                    (call.partnerInRoom ||
+                        (ctrl.widgetSnapshot?.inVoiceRoom ?? false));
+                if ((!call.inRoom && !partnerWaiting) ||
+                    _mobileTabIndex == 1) {
                   return const SizedBox.shrink();
                 }
                 return Padding(
@@ -708,41 +934,66 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    AppCopy.roomTitle,
+                                    partnerWaiting
+                                        ? '${partner.displayName} di Ruang Berdua'
+                                        : AppCopy.roomTitle,
                                     style: t.labelSm.copyWith(
                                       color: c.textPrimary,
                                     ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  ValueListenableBuilder<int>(
-                                    valueListenable: ctrl.callDurationSeconds,
-                                    builder: (_, sec, __) => Text(
-                                      formatCallDuration(sec),
-                                      style: t.monoSm.copyWith(
+                                  if (partnerWaiting)
+                                    Text(
+                                      'Ketuk Gabung untuk langsung ngobrol',
+                                      style: t.overline.copyWith(
                                         color: c.statusOnline,
                                       ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    )
+                                  else
+                                    ValueListenableBuilder<int>(
+                                      valueListenable: ctrl.callDurationSeconds,
+                                      builder: (_, sec, __) => Text(
+                                        formatCallDuration(sec),
+                                        style: t.monoSm.copyWith(
+                                          color: c.statusOnline,
+                                        ),
+                                      ),
                                     ),
-                                  ),
                                 ],
                               ),
                             ),
-                            IconButton(
-                              tooltip:
-                                  call.muted ? 'Nyalakan mic' : 'Bisukan mic',
-                              onPressed: () => ctrl.toggleMuteWithFx(),
-                              icon: Icon(
-                                call.muted
-                                    ? Icons.mic_off_rounded
-                                    : Icons.mic_rounded,
+                            if (partnerWaiting)
+                              FilledButton(
+                                onPressed: () {
+                                  setState(() => _mobileTabIndex = 1);
+                                  unawaited(ctrl.joinRuangBerdua());
+                                },
+                                child: const Text('Gabung'),
+                              )
+                            else ...[
+                              IconButton(
+                                tooltip: call.muted
+                                    ? 'Nyalakan mic'
+                                    : 'Bisukan mic',
+                                onPressed: () => ctrl.toggleMuteWithFx(),
+                                icon: Icon(
+                                  call.muted
+                                      ? Icons.mic_off_rounded
+                                      : Icons.mic_rounded,
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: 'Keluar Ruang',
-                              onPressed: ctrl.leaveRuangBerdua,
-                              icon: Icon(
-                                Icons.call_end_rounded,
-                                color: c.statusDanger,
+                              IconButton(
+                                tooltip: 'Keluar Ruang',
+                                onPressed: ctrl.leaveRuangBerdua,
+                                icon: Icon(
+                                  Icons.call_end_rounded,
+                                  color: c.statusDanger,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -759,7 +1010,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             border: Border(top: BorderSide(color: c.borderHairline)),
           ),
           child: NavigationBar(
-            height: 64,
+            height: 62,
             backgroundColor: c.bgRail,
             indicatorColor: c.accentSoft,
             selectedIndex: _mobileTabIndex,
@@ -783,12 +1034,12 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                 label: 'Ruang',
               ),
               NavigationDestination(
-                icon: const Icon(Icons.photo_library_outlined),
+                icon: const Icon(Icons.favorite_border_rounded),
                 selectedIcon: Icon(
-                  Icons.photo_library_rounded,
+                  Icons.favorite_rounded,
                   color: c.accentPrimary,
                 ),
-                label: 'Bareng',
+                label: 'Kita',
               ),
             ],
           ),
@@ -831,6 +1082,352 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     );
   }
 
+  Widget _buildCompactPartnerAvatar(
+    BuildContext context, {
+    required UserProfile partner,
+    required bool inRoom,
+  }) {
+    final c = context.colors;
+    final ctrl = widget.controller;
+    final dotColor = inRoom
+        ? c.statusOnline
+        : partner.statusPreset == 'sleep'
+            ? c.accentPartner
+            : partner.statusPreset == 'offline'
+                ? c.textMuted
+                : c.statusOnline;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        if (partner.avatarUrl != null && partner.avatarUrl!.isNotEmpty)
+          CircleAvatar(
+            radius: 17,
+            backgroundColor: c.bgSurface,
+            backgroundImage: NetworkImage(
+              ctrl.api.resolveUrl(partner.avatarUrl!),
+              headers: ctrl.api.authHeaders(),
+            ),
+          )
+        else
+          MascotAvatarBadge(
+            character: mascotForUserSlot(partner.id),
+            mood: mascotMoodFromPreset(partner.statusPreset),
+            size: 34,
+            showPresenceDot: false,
+          ),
+        Positioned(
+          right: -1,
+          bottom: -1,
+          child: Container(
+            width: 11,
+            height: 11,
+            decoration: BoxDecoration(
+              color: dotColor,
+              shape: BoxShape.circle,
+              border: Border.all(color: c.bgRail, width: 2),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Discord-Style Slide-Out Left Drawer on Android Mobile.
+  Widget _buildMobileDiscordDrawer(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final ctrl = widget.controller;
+    final self = ctrl.selfUser!;
+    final partner = ctrl.partnerUser!;
+    final dayCount = ctrl.widgetSnapshot?.dayCount ?? 0;
+    final pinned = ctrl.pinnedMilestone;
+    final chatChannels = ctrl.channels
+        .where((ch) => ch.kind == 'chat')
+        .toList(growable: false);
+
+    return Drawer(
+      width: math.min(308, MediaQuery.sizeOf(context).width * 0.84),
+      backgroundColor: c.bgRail,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Couple Header Banner
+            Padding(
+              padding: EdgeInsets.fromLTRB(s.md, s.md, s.md, s.sm),
+              child: Container(
+                padding: EdgeInsets.all(s.sm),
+                decoration: BoxDecoration(
+                  color: c.bgSurface,
+                  borderRadius: s.radiusLg,
+                  border: Border.all(color: c.borderHairline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        MascotAvatarBadge(
+                          character: mascotForUserSlot(self.id),
+                          mood: mascotMoodFromPreset(self.statusPreset),
+                          size: 34,
+                          showPresenceDot: false,
+                        ),
+                        SizedBox(width: s.xxs),
+                        MascotAvatarBadge(
+                          character: mascotForUserSlot(partner.id),
+                          mood: mascotMoodFromPreset(partner.statusPreset),
+                          size: 34,
+                          showPresenceDot: false,
+                        ),
+                        SizedBox(width: s.xs),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                AppCopy.appName,
+                                style: t.titleSm.copyWith(
+                                  color: c.accentPrimary,
+                                ),
+                              ),
+                              Text(
+                                dayCount > 0
+                                    ? 'Hari ke-$dayCount bersama'
+                                    : '${self.displayName} & ${partner.displayName}',
+                                style: t.overline,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (pinned != null) ...[
+                      SizedBox(height: s.xs),
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: s.xs,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.accentSoft,
+                          borderRadius: s.radiusPill,
+                        ),
+                        child: Text(
+                          '${pinned.title} \u00B7 ${pinned.daysFromNow() >= 0 ? 'H-${pinned.daysFromNow()}' : 'Hari ke-${pinned.daysFromNow().abs()}'}',
+                          style: t.labelSm.copyWith(color: c.accentPrimary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.symmetric(horizontal: s.xs),
+                children: [
+                  // Voice Room Live Card
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(s.xs, s.xs, s.xs, s.xxs),
+                    child: Text('RUANG SUARA', style: t.overline),
+                  ),
+                  ValueListenableBuilder<RtcCallState>(
+                    valueListenable: ctrl.rtc.state,
+                    builder: (_, call, __) {
+                      final active = call.inRoom || call.partnerInRoom;
+                      return _RailTile(
+                        icon: active
+                            ? Icons.headphones_rounded
+                            : Icons.headset_mic_outlined,
+                        label: active
+                            ? '${AppCopy.roomTitle} \u00B7 Aktif'
+                            : AppCopy.roomTitle,
+                        collapsed: false,
+                        selected: _mobileTabIndex == 1,
+                        accentColor: active ? c.statusOnline : null,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          setState(() => _mobileTabIndex = 1);
+                        },
+                      );
+                    },
+                  ),
+
+                  SizedBox(height: s.sm),
+
+                  // Chat Channels Section
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: s.xs),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text('RUANG OBROLAN', style: t.overline),
+                        ),
+                        IconButton(
+                          tooltip: AppCopy.createSpaceTitle,
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            unawaited(_openCreateChannelDialog(context));
+                          },
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ...chatChannels.map((ch) {
+                    final selected = _mobileTabIndex == 0 &&
+                        ctrl.activeChannelId == ch.id;
+                    return GestureDetector(
+                      onLongPress: ch.isSystem
+                          ? null
+                          : () {
+                              Navigator.of(context).pop();
+                              unawaited(_openMobileChannelActions(context, ch));
+                            },
+                      child: _RailTile(
+                        icon: iconDataForChannel(ch.icon, ch.kind),
+                        label: '# ${ch.name}',
+                        collapsed: false,
+                        selected: selected,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          setState(() => _mobileTabIndex = 0);
+                          unawaited(ctrl.selectChannel(ch.id));
+                        },
+                      ),
+                    );
+                  }),
+
+                  SizedBox(height: s.sm),
+
+                  // Ruang Bareng Shortcuts
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(s.xs, s.xs, s.xs, s.xxs),
+                    child: Text('RUANG BARENG', style: t.overline),
+                  ),
+                  _RailTile(
+                    icon: Icons.movie_outlined,
+                    label: 'Watchlist Nobar',
+                    collapsed: false,
+                    selected: _mobileTabIndex == 2 && _kitaSegment == 0,
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      setState(() {
+                        _mobileTabIndex = 2;
+                        _kitaSegment = 0;
+                      });
+                    },
+                  ),
+                  _RailTile(
+                    icon: Icons.photo_library_outlined,
+                    label: 'Album Memori & Locket',
+                    collapsed: false,
+                    selected: _mobileTabIndex == 2 && _kitaSegment == 1,
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      setState(() {
+                        _mobileTabIndex = 2;
+                        _kitaSegment = 1;
+                      });
+                    },
+                  ),
+                  _RailTile(
+                    icon: Icons.checklist_rounded,
+                    label: 'Checklist & Ide Kencan',
+                    collapsed: false,
+                    selected: _mobileTabIndex == 2 && _kitaSegment == 2,
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      setState(() {
+                        _mobileTabIndex = 2;
+                        _kitaSegment = 2;
+                      });
+                    },
+                  ),
+                  _RailTile(
+                    icon: Icons.event_available_rounded,
+                    label: AppCopy.milestonesTitle,
+                    collapsed: false,
+                    selected: _mobileTabIndex == 2 && _kitaSegment == 3,
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      setState(() {
+                        _mobileTabIndex = 2;
+                        _kitaSegment = 3;
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ),
+
+            const Divider(),
+
+            // Sticky Self Profile + Studio Kustomisasi Trigger
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xs),
+              child: Row(
+                children: [
+                  MascotAvatarBadge(
+                    character: mascotForUserSlot(self.id),
+                    mood: mascotMoodFromPreset(self.statusPreset),
+                    size: 36,
+                    showPresenceDot: false,
+                  ),
+                  SizedBox(width: s.xs),
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: s.radiusSm,
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        unawaited(_openCustomizationStudio(context));
+                      },
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: s.xxs),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              self.displayName,
+                              style: t.labelMd,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              AppCopy.studioTitle,
+                              style: t.overline.copyWith(
+                                color: c.accentPrimary,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: AppCopy.studioTitle,
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      unawaited(_openCustomizationStudio(context));
+                    },
+                    icon: const Icon(Icons.tune_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _openMobileInCallChatSheet(BuildContext context) async {
     widget.controller.clearUnreadInCallChat();
     await showModalBottomSheet<void>(
@@ -865,120 +1462,6 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildMobileChatTab(BuildContext context) {
-    final c = context.colors;
-    final s = context.space;
-    final t = context.text;
-    final ctrl = widget.controller;
-    final chatChannels = ctrl.channels
-        .where((ch) => ch.kind == 'chat')
-        .toList(growable: false);
-
-    return Column(
-      children: [
-        Container(
-          height: 52,
-          decoration: BoxDecoration(
-            color: c.bgCanvas,
-            border: Border(bottom: BorderSide(color: c.borderHairline)),
-          ),
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
-            children: [
-              ...chatChannels.map((ch) {
-                final selected = ctrl.activeChannelId == ch.id;
-                return Padding(
-                  padding: EdgeInsets.only(right: s.xs),
-                  child: Semantics(
-                    button: true,
-                    selected: selected,
-                    label: 'Ruang ${ch.name}',
-                    hint: ch.isSystem
-                        ? null
-                        : 'Tahan untuk ubah nama atau hapus ruang',
-                    child: InkWell(
-                      borderRadius: s.radiusPill,
-                      onTap: () => ctrl.selectChannel(ch.id),
-                      onLongPress: ch.isSystem
-                          ? null
-                          : () => _openMobileChannelActions(context, ch),
-                      child: Container(
-                        constraints: BoxConstraints(
-                          minHeight: s.minTouchTarget - 4,
-                        ),
-                        padding: EdgeInsets.symmetric(horizontal: s.sm),
-                        decoration: BoxDecoration(
-                          color: selected ? c.accentSoft : c.bgSurface,
-                          borderRadius: s.radiusPill,
-                          border: Border.all(
-                            color: selected ? c.accentPrimary : c.borderHairline,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              iconDataForChannel(ch.icon, ch.kind),
-                              size: 16,
-                              color: selected ? c.accentPrimary : c.textSecondary,
-                            ),
-                            SizedBox(width: s.xxs + 2),
-                            Text(
-                              '# ${ch.name}',
-                              style: t.labelSm.copyWith(
-                                color: selected ? c.accentPrimary : c.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
-              Semantics(
-                button: true,
-                label: AppCopy.createSpaceTitle,
-                child: InkWell(
-                  borderRadius: s.radiusPill,
-                  onTap: () => _openCreateChannelDialog(context),
-                  child: Container(
-                    constraints: BoxConstraints(
-                      minHeight: s.minTouchTarget - 4,
-                    ),
-                    padding: EdgeInsets.symmetric(horizontal: s.sm),
-                    decoration: BoxDecoration(
-                      color: c.bgSurface,
-                      borderRadius: s.radiusPill,
-                      border: Border.all(color: c.borderHairline),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.add_rounded,
-                          size: 16,
-                          color: c.accentPrimary,
-                        ),
-                        SizedBox(width: s.xxs),
-                        Text(
-                          'Ruang Baru',
-                          style: t.labelSm.copyWith(color: c.accentPrimary),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(child: _buildActiveChat(context, compact: true)),
-      ],
     );
   }
 
@@ -1019,35 +1502,43 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     );
   }
 
-  Widget _buildMobileBarengTab(BuildContext context) {
+  Widget _buildMobileKitaTab(BuildContext context) {
     final s = context.space;
     final ctrl = widget.controller;
 
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(s.md, s.sm, s.md, s.xs),
-          child: SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(value: 0, label: Text('Watchlist')),
-              ButtonSegment(value: 1, label: Text('Memori')),
-              ButtonSegment(value: 2, label: Text('Checklist')),
-            ],
-            selected: <int>{_barengSegment},
-            onSelectionChanged: (sel) =>
-                setState(() => _barengSegment = sel.first),
+          padding: EdgeInsets.fromLTRB(s.sm, s.sm, s.sm, s.xs),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 0, label: Text('Watchlist')),
+                ButtonSegment(value: 1, label: Text('Memori')),
+                ButtonSegment(value: 2, label: Text('Checklist')),
+                ButtonSegment(value: 3, label: Text('Momen')),
+              ],
+              selected: <int>{_kitaSegment},
+              onSelectionChanged: (sel) =>
+                  setState(() => _kitaSegment = sel.first),
+            ),
           ),
         ),
         Expanded(
-          child: switch (_barengSegment) {
+          child: switch (_kitaSegment) {
             0 => _buildWatchlist(context),
             1 => _buildMemories(context),
-            _ => ChecklistView(
+            2 => ChecklistView(
                 items: ctrl.checklist,
+                watchlist: ctrl.watchlist,
                 onAdd: ctrl.addChecklistItem,
                 onToggle: ctrl.toggleChecklistItem,
                 onDelete: ctrl.deleteChecklistItem,
+                onSendToChat: _sendIdeaToChat,
               ),
+            _ => _buildMilestonesPane(context),
           },
         ),
       ],
@@ -1058,54 +1549,101 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   // SHARED VIEWS & MODAL LAUNCHERS
   // ===========================================================================
 
+  void _sendIdeaToChat(String text) {
+    final ctrl = widget.controller;
+    final chat = _resolvedChatChannel();
+    unawaited(ctrl.sendTextMessage(chat.id, text));
+    setState(() {
+      _desktopSection = _DesktopSection.channel;
+      _mobileTabIndex = 0;
+    });
+    unawaited(ctrl.selectChannel(chat.id));
+  }
+
+  Widget _buildMilestonesPane(BuildContext context) {
+    final ctrl = widget.controller;
+    final s = context.space;
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(s.md, s.sm, s.md, 0),
+          child: DailyMoodCard(
+            selfUser: ctrl.selfUser!,
+            partnerUser: ctrl.partnerUser!,
+            onUpdateMood: ctrl.updateMyMood,
+          ),
+        ),
+        Expanded(
+          child: CoupleMilestonesView(
+            milestones: ctrl.milestones,
+            dayCount: ctrl.widgetSnapshot?.dayCount ?? 0,
+            onCreateMilestone: ctrl.createMilestone,
+            onTogglePinWidget: ctrl.toggleMilestonePin,
+            onDeleteMilestone: ctrl.deleteMilestone,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildActiveChat(BuildContext context, {bool compact = false}) {
     final ctrl = widget.controller;
-    final chatChannel =
-        ctrl.activeChannel != null && ctrl.activeChannel!.kind == 'chat'
-            ? ctrl.activeChannel!
-            : ctrl.channels.firstWhere(
-                (c) => c.kind == 'chat',
-                orElse: () => const Channel(
-                  id: 'obrolan',
-                  slug: 'obrolan',
-                  name: 'obrolan',
-                  kind: 'chat',
-                  icon: 'chat_bubble',
-                  isSystem: true,
-                  position: 0,
-                  createdAt: 0,
-                ),
-              );
+    final chatChannel = _resolvedChatChannel();
 
-    return ValueListenableBuilder<bool>(
-      valueListenable: ctrl.partnerTyping,
-      builder: (context, typing, _) {
-        return ChatView(
-          channel: chatChannel,
-          selfUser: ctrl.selfUser!,
-          partnerUser: ctrl.partnerUser!,
-          messages: ctrl.messagesFor(chatChannel.id),
-          partnerTyping: typing,
-          resolveMediaUrl: ctrl.api.resolveUrl,
-          mediaHeaders: ctrl.api.authHeaders(),
-          onSendText: (body, {replyToId}) =>
-              ctrl.sendTextMessage(chatChannel.id, body, replyToId: replyToId),
-          onSendPhoto: (file, {caption = ''}) =>
-              ctrl.sendPhotoMessage(chatChannel.id, file, caption: caption),
-          onToggleReaction: ctrl.toggleMessageReaction,
-          onTogglePin: ctrl.togglePinMessage,
-          onDeleteMessage: (mid) => ctrl.deleteMessage(chatChannel.id, mid),
-          onTypingChanged: (val) => ctrl.sendTyping(chatChannel.id, val),
-          onOpenLocket: () => _openLocketSheet(context),
-          onJoinCallFromCard: () {
-            setState(() {
-              _desktopSection = _DesktopSection.ruang;
-              _mobileTabIndex = 1;
-            });
-            unawaited(ctrl.joinRuangBerdua());
+    return ValueListenableBuilder<AppearancePreferences>(
+      valueListenable: ctrl.appearance,
+      builder: (context, prefs, _) {
+        return ValueListenableBuilder<bool>(
+          valueListenable: ctrl.partnerTyping,
+          builder: (context, typing, _) {
+            return ChatView(
+              channel: chatChannel,
+              selfUser: ctrl.selfUser!,
+              partnerUser: ctrl.partnerUser!,
+              messages: ctrl.messagesFor(chatChannel.id),
+              partnerTyping: typing,
+              partnerLastReadId: ctrl.partnerLastReadFor(chatChannel.id),
+              appearance: prefs,
+              voiceRecorder: ctrl.platform.voiceRecorder,
+              resolveMediaUrl: ctrl.api.resolveUrl,
+              mediaHeaders: ctrl.api.authHeaders(),
+              onSendText: (body, {replyToId}) => ctrl.sendTextMessage(
+                chatChannel.id,
+                body,
+                replyToId: replyToId,
+              ),
+              onEditText: ctrl.editTextMessage,
+              onSendPhoto: (file, {caption = ''}) => ctrl.sendPhotoMessage(
+                chatChannel.id,
+                file,
+                caption: caption,
+              ),
+              onSendVoiceNote: (rec, {replyToId}) => ctrl.sendVoiceNote(
+                chatChannel.id,
+                rec,
+                replyToId: replyToId,
+              ),
+              onToggleReaction: ctrl.toggleMessageReaction,
+              onTogglePin: ctrl.togglePinMessage,
+              onDeleteMessage: (mid) => ctrl.deleteMessage(chatChannel.id, mid),
+              onTypingChanged: (val) => ctrl.sendTyping(chatChannel.id, val),
+              onSearchMessages: (q) =>
+                  ctrl.searchChannelMessages(chatChannel.id, q),
+              onLoadChannelMedia: () => ctrl.loadChannelMedia(chatChannel.id),
+              onOpenLocket: () => _openLocketSheet(context),
+              onJoinCallFromCard: () {
+                setState(() {
+                  _desktopSection = _DesktopSection.ruang;
+                  _mobileTabIndex = 1;
+                });
+                unawaited(ctrl.joinRuangBerdua());
+              },
+              onSaveMediaToMemories: (msg) => ctrl.saveChatPhotoToMemories(msg),
+              searchTrigger: compact ? _chatSearchTrigger : null,
+              mediaGalleryTrigger: compact ? _chatMediaTrigger : null,
+              compact: compact,
+            );
           },
-          onSaveMediaToMemories: (msg) => ctrl.saveChatPhotoToMemories(msg),
-          compact: compact,
         );
       },
     );
@@ -1239,33 +1777,44 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     );
   }
 
-  Future<void> _openSettings(BuildContext context) async {
+  Future<void> _openCustomizationStudio(BuildContext context) async {
     final ctrl = widget.controller;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => SettingsSheet(
-        selfUser: ctrl.selfUser!,
-        appVersionLabel: ctrl.appVersionLabel,
-        themeController: ctrl.themeController,
-        techInspectorUnlocked: ctrl.techInspectorUnlocked.value,
-        resolveMediaUrl: ctrl.api.resolveUrl,
-        mediaHeaders: ctrl.api.authHeaders(),
-        onUpdateStatus: ctrl.updateMyStatus,
-        onUpdateAvatar: ctrl.updateMyAvatar,
-        onGeneratePairingCode: ctrl.generatePairingCode,
-        onCheckForUpdate: () async {
-          await ctrl.checkForUpdate(silent: false);
-          if (context.mounted &&
-              (ctrl.updateProgress.value.release?.updateAvailable ?? false)) {
-            Navigator.of(context).pop();
-            await _openUpdateSheet(context);
-          }
-        },
-        onOpenAndroidSurvival: () => _openAndroidSurvivalSheet(context),
-        onTechInspectorUnlockedChanged: ctrl.setTechInspectorUnlocked,
-        onOpenTechInspector: () => ctrl.setTechInspectorOpen(true),
-        onLogout: ctrl.logout,
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (studioCtx) => CustomizationScreen(
+          selfUser: ctrl.selfUser!,
+          partnerUser: ctrl.partnerUser!,
+          appVersionLabel: ctrl.appVersionLabel,
+          preferences: ctrl.appearance.value,
+          themeController: ctrl.themeController,
+          techInspectorUnlocked: ctrl.techInspectorUnlocked.value,
+          resolveMediaUrl: ctrl.api.resolveUrl,
+          mediaHeaders: ctrl.api.authHeaders(),
+          onUpdatePreferences: ctrl.updateAppearance,
+          onUpdateStatus: ctrl.updateMyStatus,
+          onUpdateMood: ctrl.updateMyMood,
+          onUpdateAvatar: ctrl.updateMyAvatar,
+          onPreviewChatSound: (preset) =>
+              ctrl.platform.soundFx.previewChatSound(preset),
+          onPreviewRingtone: (preset) =>
+              ctrl.platform.soundFx.previewRingtone(preset),
+          onPreviewKangen: () => ctrl.platform.soundFx.previewKangen(),
+          onGeneratePairingCode: ctrl.generatePairingCode,
+          onCheckForUpdate: () async {
+            await ctrl.checkForUpdate(silent: false);
+            if (studioCtx.mounted &&
+                (ctrl.updateProgress.value.release?.updateAvailable ?? false)) {
+              Navigator.of(studioCtx).pop();
+              if (context.mounted) {
+                await _openUpdateSheet(context);
+              }
+            }
+          },
+          onOpenAndroidSurvival: () => _openAndroidSurvivalSheet(context),
+          onTechInspectorUnlockedChanged: ctrl.setTechInspectorUnlocked,
+          onOpenTechInspector: () => ctrl.setTechInspectorOpen(true),
+          onLogout: ctrl.logout,
+        ),
       ),
     );
   }

@@ -8,9 +8,11 @@ class Channel {
     required this.name,
     required this.kind,
     required this.icon,
+    this.topic = '',
     required this.isSystem,
     required this.position,
     this.unreadCount = 0,
+    this.partnerLastReadId = 0,
     required this.createdAt,
   });
 
@@ -19,9 +21,11 @@ class Channel {
   final String name;
   final String kind;
   final String icon;
+  final String topic;
   final bool isSystem;
   final int position;
   final int unreadCount;
+  final int partnerLastReadId;
   final int createdAt;
 
   factory Channel.fromJson(Map<String, dynamic> json) {
@@ -31,9 +35,11 @@ class Channel {
       name: json['name'] as String,
       kind: (json['kind'] as String?) ?? 'chat',
       icon: (json['icon'] as String?) ?? 'chat_bubble',
+      topic: (json['topic'] as String?) ?? '',
       isSystem: (json['is_system'] as bool?) ?? false,
       position: (json['position'] as num?)?.toInt() ?? 0,
       unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
+      partnerLastReadId: (json['partner_last_read_id'] as num?)?.toInt() ?? 0,
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
     );
   }
@@ -44,9 +50,11 @@ class Channel {
         'name': name,
         'kind': kind,
         'icon': icon,
+        if (topic.isNotEmpty) 'topic': topic,
         'is_system': isSystem,
         'position': position,
         'unread_count': unreadCount,
+        if (partnerLastReadId > 0) 'partner_last_read_id': partnerLastReadId,
         'created_at': createdAt,
       };
 
@@ -56,9 +64,11 @@ class Channel {
     String? name,
     String? kind,
     String? icon,
+    String? topic,
     bool? isSystem,
     int? position,
     int? unreadCount,
+    int? partnerLastReadId,
     int? createdAt,
   }) {
     return Channel(
@@ -67,9 +77,11 @@ class Channel {
       name: name ?? this.name,
       kind: kind ?? this.kind,
       icon: icon ?? this.icon,
+      topic: topic ?? this.topic,
       isSystem: isSystem ?? this.isSystem,
       position: position ?? this.position,
       unreadCount: unreadCount ?? this.unreadCount,
+      partnerLastReadId: partnerLastReadId ?? this.partnerLastReadId,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -83,9 +95,11 @@ class Channel {
           name == other.name &&
           kind == other.kind &&
           icon == other.icon &&
+          topic == other.topic &&
           isSystem == other.isSystem &&
           position == other.position &&
           unreadCount == other.unreadCount &&
+          partnerLastReadId == other.partnerLastReadId &&
           createdAt == other.createdAt;
 
   @override
@@ -95,9 +109,11 @@ class Channel {
         name,
         kind,
         icon,
+        topic,
         isSystem,
         position,
         unreadCount,
+        partnerLastReadId,
         createdAt,
       );
 }

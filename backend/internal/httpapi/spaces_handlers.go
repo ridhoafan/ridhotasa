@@ -137,10 +137,33 @@ func (s *Server) handleUpdateCoupleMeta(w http.ResponseWriter, r *http.Request) 
 	s.broadcast("space.updated", map[string]any{"entity": "couple_meta", "action": "updated"})
 	s.pushWidgetUpdate(r.Context(), partnerID)
 
+	senderName := "Pasanganmu"
+	if u, err := s.store.GetUserByID(r.Context(), claims.UserID); err == nil {
+		senderName = u.DisplayName
+	}
 	snap, err := s.store.GetWidgetSnapshot(r.Context(), claims.UserID, s.isOnline(partnerID), s.isInVoice(partnerID))
 	if err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	if snap.LocketPhoto != nil {
+		thumbURL := ""
+		if snap.LocketPhoto.ThumbURL != nil {
+			thumbURL = *snap.LocketPhoto.ThumbURL
+		}
+		lp := push.LocketPushPayload{
+			MediaID:    snap.LocketPhoto.MediaID,
+			URL:        snap.LocketPhoto.URL,
+			ThumbURL:   thumbURL,
+			Caption:    snap.LocketPhoto.Caption,
+			SenderName: senderName,
+			SentAtMs:   snap.LocketPhoto.SentAt,
+		}
+		go func() {
+			pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = s.push.SendLocketPhoto(pctx, partnerID, lp)
+		}()
 	}
 	writeJSON(w, http.StatusOK, snap)
 }
@@ -169,10 +192,33 @@ func (s *Server) handleSendLocket(w http.ResponseWriter, r *http.Request) {
 	s.broadcast("space.updated", map[string]any{"entity": "couple_meta", "action": "updated"})
 	s.pushWidgetUpdate(r.Context(), partnerID)
 
+	senderName := "Pasanganmu"
+	if u, err := s.store.GetUserByID(r.Context(), claims.UserID); err == nil {
+		senderName = u.DisplayName
+	}
 	snap, err := s.store.GetWidgetSnapshot(r.Context(), claims.UserID, s.isOnline(partnerID), s.isInVoice(partnerID))
 	if err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	if snap.LocketPhoto != nil {
+		thumbURL := ""
+		if snap.LocketPhoto.ThumbURL != nil {
+			thumbURL = *snap.LocketPhoto.ThumbURL
+		}
+		lp := push.LocketPushPayload{
+			MediaID:    snap.LocketPhoto.MediaID,
+			URL:        snap.LocketPhoto.URL,
+			ThumbURL:   thumbURL,
+			Caption:    snap.LocketPhoto.Caption,
+			SenderName: senderName,
+			SentAtMs:   snap.LocketPhoto.SentAt,
+		}
+		go func() {
+			pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = s.push.SendLocketPhoto(pctx, partnerID, lp)
+		}()
 	}
 	writeJSON(w, http.StatusOK, snap)
 }
@@ -442,6 +488,97 @@ func (s *Server) handleDeleteChecklist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.broadcast("space.updated", map[string]any{"entity": "checklist", "action": "deleted", "id": id})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Couple Milestones (v1.2.0) ---
+
+func (s *Server) handleListMilestones(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListMilestones(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"milestones": items})
+}
+
+func (s *Server) handleCreateMilestone(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFromCtx(r.Context())
+	var req struct {
+		Title          string `json:"title"`
+		TargetDate     string `json:"target_date"`
+		Icon           string `json:"icon"`
+		Kind           string `json:"kind"`
+		IsPinnedWidget bool   `json:"is_pinned_widget"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
+		return
+	}
+	item, err := s.store.CreateMilestone(r.Context(), storage.CoupleMilestone{
+		Title:          req.Title,
+		TargetDate:     req.TargetDate,
+		Icon:           req.Icon,
+		Kind:           req.Kind,
+		IsPinnedWidget: req.IsPinnedWidget,
+		CreatedBy:      claims.UserID,
+	})
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	s.broadcast("space.updated", map[string]any{"entity": "milestone", "action": "created", "milestone": item})
+	if item.IsPinnedWidget {
+		s.pushWidgetUpdate(r.Context(), partnerIDOf(claims.UserID))
+		s.pushWidgetUpdate(r.Context(), claims.UserID)
+	}
+	writeJSON(w, http.StatusCreated, item)
+}
+
+func (s *Server) handleUpdateMilestone(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFromCtx(r.Context())
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "ID milestone tidak valid")
+		return
+	}
+	var req struct {
+		Title          *string `json:"title"`
+		TargetDate     *string `json:"target_date"`
+		Icon           *string `json:"icon"`
+		Kind           *string `json:"kind"`
+		IsPinnedWidget *bool   `json:"is_pinned_widget"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
+		return
+	}
+	item, err := s.store.UpdateMilestone(r.Context(), id, req.Title, req.TargetDate, req.Icon, req.Kind, req.IsPinnedWidget)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	s.broadcast("space.updated", map[string]any{"entity": "milestone", "action": "updated", "milestone": item})
+	if item.IsPinnedWidget {
+		s.pushWidgetUpdate(r.Context(), partnerIDOf(claims.UserID))
+		s.pushWidgetUpdate(r.Context(), claims.UserID)
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (s *Server) handleDeleteMilestone(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFromCtx(r.Context())
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "ID milestone tidak valid")
+		return
+	}
+	if err := s.store.DeleteMilestone(r.Context(), id); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	s.broadcast("space.updated", map[string]any{"entity": "milestone", "action": "deleted", "id": id})
+	s.pushWidgetUpdate(r.Context(), partnerIDOf(claims.UserID))
 	w.WriteHeader(http.StatusNoContent)
 }
 

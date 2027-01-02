@@ -95,9 +95,10 @@ class MainActivity : FlutterActivity() {
             intent.getStringExtra("call_id")?.let { payload["call_id"] = it }
             intent.getStringExtra("partner_name")?.let { payload["partner_name"] = it }
             intent.getStringExtra("mode")?.let { payload["mode"] = it }
+            intent.getStringExtra("channel_id")?.let { payload["channel_id"] = it }
 
             if (action == "accept_call") {
-                CallForegroundService.dismissIncomingCallNotification(this)
+                NotificationHelper.dismissIncomingCall(this)
                 NativeEventDispatcher.emit(
                     mapOf(
                         "event" to "call_action_accept",
@@ -105,8 +106,17 @@ class MainActivity : FlutterActivity() {
                         "mode" to (payload["mode"] ?: "voice")
                     )
                 )
-            } else if (action == "open_room") {
+            } else if (action == "open_room" || uriString?.contains("open/room") == true) {
                 NativeEventDispatcher.emit(mapOf("event" to "call_action_open_room"))
+            } else if (action == "open_locket" || uriString?.contains("open/locket") == true) {
+                NativeEventDispatcher.emit(mapOf("event" to "widget_action_open_locket"))
+            } else if (action == "open_chat") {
+                NativeEventDispatcher.emit(
+                    mapOf(
+                        "event" to "notif_action_open_chat",
+                        "channel_id" to (payload["channel_id"] ?: "obrolan")
+                    )
+                )
             }
 
             NativeEventDispatcher.setPendingLaunch(payload)
@@ -175,17 +185,91 @@ class MainActivity : FlutterActivity() {
             }
 
             "showIncomingCallNotification" -> {
-                CallForegroundService.showIncomingCallNotification(
+                NotificationHelper.showIncomingCall(
                     this,
                     call.argument<String>("call_id") ?: "",
                     call.argument<String>("partner_name") ?: "Pasanganmu",
-                    call.argument<String>("mode") ?: "voice"
+                    call.argument<String>("mode") ?: "voice",
+                    call.argument<String>("ringtone_preset")
                 )
                 result.success(true)
             }
 
             "dismissIncomingCallNotification" -> {
-                CallForegroundService.dismissIncomingCallNotification(this)
+                NotificationHelper.dismissIncomingCall(this)
+                result.success(true)
+            }
+
+            "configureNotifications" -> {
+                NotificationHelper.savePreferences(
+                    this,
+                    call.argument<String>("chat_sound_preset"),
+                    call.argument<String>("ringtone_preset"),
+                    call.argument<Boolean>("vibration_enabled")
+                )
+                result.success(true)
+            }
+
+            "setRealtimeKeepAliveEnabled" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                try {
+                    val intent = Intent(this, RealtimeKeepAliveService::class.java).apply {
+                        action = if (enabled) {
+                            RealtimeKeepAliveService.ACTION_START
+                        } else {
+                            RealtimeKeepAliveService.ACTION_STOP
+                        }
+                    }
+                    if (enabled) {
+                        ContextCompat.startForegroundService(this, intent)
+                    } else {
+                        startService(intent)
+                    }
+                    result.success(true)
+                } catch (_: Throwable) {
+                    result.success(false)
+                }
+            }
+
+            "showChatNotification" -> {
+                NotificationHelper.showChatMessage(
+                    this,
+                    call.argument<String>("channel_id") ?: "obrolan",
+                    call.argument<String>("channel_name") ?: "obrolan",
+                    call.argument<String>("sender_name") ?: "Pasanganmu",
+                    call.argument<String>("body") ?: "Pesan baru",
+                    call.argument<String>("sound_preset"),
+                    call.argument<Boolean>("vibrate")
+                )
+                result.success(true)
+            }
+
+            "clearChatNotifications" -> {
+                NotificationHelper.clearChatNotifications(
+                    this,
+                    call.argument<String>("channel_id") ?: "obrolan"
+                )
+                result.success(true)
+            }
+
+            "showKangenNotification" -> {
+                NotificationHelper.showKangen(
+                    this,
+                    call.argument<String>("sender_name") ?: "Pasanganmu",
+                    call.argument<String>("message") ?: "Kangen nih~",
+                    call.argument<Boolean>("vibrate")
+                )
+                result.success(true)
+            }
+
+            "showLocketNotification" -> {
+                NotificationHelper.showLocketPhoto(
+                    this,
+                    call.argument<String>("sender_name") ?: "Pasanganmu",
+                    call.argument<String>("caption") ?: "",
+                    call.argument<String>("thumb_path"),
+                    call.argument<Boolean>("vibrate")
+                )
                 result.success(true)
             }
 

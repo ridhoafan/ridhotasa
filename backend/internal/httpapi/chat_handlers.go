@@ -71,29 +71,68 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 	claims := claimsFromCtx(r.Context())
 	var req struct {
-		StatusPreset string `json:"status_preset"`
-		StatusText   string `json:"status_text"`
+		StatusPreset     string `json:"status_preset"`
+		StatusText       string `json:"status_text"`
+		ExpiresInMinutes *int   `json:"expires_in_minutes"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
 		return
 	}
-	updated, err := s.store.UpdateUserStatus(r.Context(), claims.UserID, strings.TrimSpace(req.StatusPreset), strings.TrimSpace(req.StatusText))
+	var expiresAt *int64
+	if req.ExpiresInMinutes != nil && *req.ExpiresInMinutes > 0 {
+		exp := time.Now().Add(time.Duration(*req.ExpiresInMinutes) * time.Minute).UnixMilli()
+		expiresAt = &exp
+	}
+	updated, err := s.store.UpdateUserStatusWithExpiry(r.Context(), claims.UserID, strings.TrimSpace(req.StatusPreset), strings.TrimSpace(req.StatusText), expiresAt)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	prof := updated.ToProfile(s.isOnline(updated.ID))
 	s.broadcast("presence.changed", map[string]any{
-		"user_id":       prof.ID,
-		"is_online":     prof.IsOnline,
-		"status_preset": prof.StatusPreset,
-		"status_text":   prof.StatusText,
-		"last_seen_at":  prof.LastSeenAt,
+		"user_id":           prof.ID,
+		"is_online":         prof.IsOnline,
+		"status_preset":     prof.StatusPreset,
+		"status_text":       prof.StatusText,
+		"status_expires_at": prof.StatusExpiresAt,
+		"last_seen_at":      prof.LastSeenAt,
 	})
 
 	partnerID := partnerIDOf(claims.UserID)
 	s.pushWidgetUpdate(r.Context(), partnerID)
+	writeJSON(w, http.StatusOK, prof)
+}
+
+func (s *Server) handleUpdateMood(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFromCtx(r.Context())
+	var req struct {
+		MoodEmoji string `json:"mood_emoji"`
+		MoodLabel string `json:"mood_label"`
+		MoodNote  string `json:"mood_note"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
+		return
+	}
+	updated, err := s.store.UpdateUserMood(r.Context(), claims.UserID, strings.TrimSpace(req.MoodEmoji), strings.TrimSpace(req.MoodLabel), strings.TrimSpace(req.MoodNote))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	prof := updated.ToProfile(s.isOnline(updated.ID))
+	s.broadcast("presence.changed", map[string]any{
+		"user_id":         prof.ID,
+		"is_online":       prof.IsOnline,
+		"status_preset":   prof.StatusPreset,
+		"status_text":     prof.StatusText,
+		"mood_emoji":      prof.MoodEmoji,
+		"mood_label":      prof.MoodLabel,
+		"mood_note":       prof.MoodNote,
+		"mood_updated_at": prof.MoodUpdatedAt,
+		"last_seen_at":    prof.LastSeenAt,
+	})
+	s.pushWidgetUpdate(r.Context(), partnerIDOf(claims.UserID))
 	writeJSON(w, http.StatusOK, prof)
 }
 
@@ -133,13 +172,14 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     *string `json:"name"`
 		Icon     *string `json:"icon"`
+		Topic    *string `json:"topic"`
 		Position *int    `json:"position"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Format permintaan tidak valid")
 		return
 	}
-	ch, err := s.store.UpdateChannel(r.Context(), id, req.Name, req.Icon, req.Position)
+	ch, err := s.store.UpdateChannelWithTopic(r.Context(), id, req.Name, req.Icon, req.Topic, req.Position)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -180,13 +220,36 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	msgs, err := s.store.ListMessages(r.Context(), ch.ID, beforeID, limit)
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	msgs, err := s.store.ListMessagesFiltered(r.Context(), ch.ID, query, beforeID, limit)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
-	if len(msgs) > 0 && beforeID == 0 {
+	if len(msgs) > 0 && beforeID == 0 && query == "" {
 		_ = s.store.MarkChannelRead(r.Context(), ch.ID, claims.UserID, msgs[0].ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+}
+
+func (s *Server) handleListChannelMedia(w http.ResponseWriter, r *http.Request) {
+	channelID := r.PathValue("id")
+	ch, err := s.store.GetChannel(r.Context(), channelID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
+	limit := 60
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	msgs, err := s.store.ListChannelMedia(r.Context(), ch.ID, kind, limit)
+	if err != nil {
+		writeStoreError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 }

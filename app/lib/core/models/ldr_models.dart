@@ -176,6 +176,121 @@ class LocketHistoryItem {
       Object.hash(id, mediaId, url, thumbUrl, caption, senderId, createdAt);
 }
 
+class CoupleMilestone {
+  const CoupleMilestone({
+    required this.id,
+    required this.title,
+    required this.targetDate,
+    this.icon = 'heart',
+    this.kind = 'countdown',
+    this.isPinnedWidget = false,
+    required this.createdBy,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final int id;
+  final String title;
+
+  /// ISO date `YYYY-MM-DD`.
+  final String targetDate;
+  final String icon;
+
+  /// `countdown` or `anniversary`.
+  final String kind;
+  final bool isPinnedWidget;
+  final int createdBy;
+  final int createdAt;
+  final int updatedAt;
+
+  DateTime? get parsedDate => DateTime.tryParse(targetDate);
+
+  /// Signed days difference from today: positive = days remaining (countdown),
+  /// zero = today, negative = days elapsed since date.
+  int daysFromNow([DateTime? now]) {
+    final target = parsedDate;
+    if (target == null) return 0;
+    final ref = now ?? DateTime.now();
+    final today = DateTime(ref.year, ref.month, ref.day);
+    final dest = DateTime(target.year, target.month, target.day);
+    return dest.difference(today).inDays;
+  }
+
+  factory CoupleMilestone.fromJson(Map<String, dynamic> json) {
+    return CoupleMilestone(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      title: (json['title'] as String?) ?? '',
+      targetDate: (json['target_date'] as String?) ?? '',
+      icon: (json['icon'] as String?) ?? 'heart',
+      kind: (json['kind'] as String?) ?? 'countdown',
+      isPinnedWidget: (json['is_pinned_widget'] as bool?) ?? false,
+      createdBy: (json['created_by'] as num?)?.toInt() ?? 0,
+      createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
+      updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'target_date': targetDate,
+        'icon': icon,
+        'kind': kind,
+        'is_pinned_widget': isPinnedWidget,
+        'created_by': createdBy,
+        'created_at': createdAt,
+        'updated_at': updatedAt,
+      };
+
+  CoupleMilestone copyWith({
+    String? title,
+    String? targetDate,
+    String? icon,
+    String? kind,
+    bool? isPinnedWidget,
+    int? updatedAt,
+  }) {
+    return CoupleMilestone(
+      id: id,
+      title: title ?? this.title,
+      targetDate: targetDate ?? this.targetDate,
+      icon: icon ?? this.icon,
+      kind: kind ?? this.kind,
+      isPinnedWidget: isPinnedWidget ?? this.isPinnedWidget,
+      createdBy: createdBy,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CoupleMilestone &&
+          id == other.id &&
+          title == other.title &&
+          targetDate == other.targetDate &&
+          icon == other.icon &&
+          kind == other.kind &&
+          isPinnedWidget == other.isPinnedWidget &&
+          createdBy == other.createdBy &&
+          createdAt == other.createdAt &&
+          updatedAt == other.updatedAt;
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        title,
+        targetDate,
+        icon,
+        kind,
+        isPinnedWidget,
+        createdBy,
+        createdAt,
+        updatedAt,
+      );
+}
+
 class NudgePayload {
   const NudgePayload({
     required this.id,

@@ -14,6 +14,7 @@ class WindowsDesktopBridge with WindowListener, TrayListener {
   bool _closeToTrayEnabled = true;
   bool _inActiveCall = false;
   bool _isMuted = false;
+  bool _isWindowFocused = true;
 
   VoidCallback? onToggleMute;
   VoidCallback? onOpenApp;
@@ -21,6 +22,7 @@ class WindowsDesktopBridge with WindowListener, TrayListener {
 
   bool get isSupported => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
   bool get closeToTrayEnabled => _closeToTrayEnabled;
+  bool get isWindowFocused => _isWindowFocused;
 
   Future<void> initialize({
     String windowTitle = 'ridhotasa',
@@ -158,10 +160,31 @@ class WindowsDesktopBridge with WindowListener, TrayListener {
   @override
   void onWindowClose() async {
     if (_closeToTrayEnabled || _inActiveCall) {
+      _isWindowFocused = false;
       await windowManager.hide();
       return;
     }
     await _performQuit();
+  }
+
+  @override
+  void onWindowFocus() {
+    _isWindowFocused = true;
+  }
+
+  @override
+  void onWindowBlur() {
+    _isWindowFocused = false;
+  }
+
+  @override
+  void onWindowMinimize() {
+    _isWindowFocused = false;
+  }
+
+  @override
+  void onWindowRestore() {
+    _isWindowFocused = true;
   }
 
   @override

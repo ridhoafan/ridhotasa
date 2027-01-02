@@ -8,6 +8,7 @@ import '../../core/models/models.dart';
 import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
+import '../widgets/ldr_delights_widgets.dart';
 import '../widgets/photo_editor_screen.dart';
 
 /// Shared `# watchlist` space with status filters and 1-tap "Nobar" launcher.
@@ -727,7 +728,7 @@ class MemoriesView extends StatelessWidget {
   }
 }
 
-/// Shared Date Ideas / Next Meetup Checklist.
+/// Shared Date Ideas / Next Meetup Checklist + interactive Date Roulette.
 class ChecklistView extends StatefulWidget {
   const ChecklistView({
     super.key,
@@ -735,12 +736,16 @@ class ChecklistView extends StatefulWidget {
     required this.onAdd,
     required this.onToggle,
     required this.onDelete,
+    this.watchlist = const <WatchlistItem>[],
+    this.onSendToChat,
   });
 
   final List<ChecklistItem> items;
   final Future<void> Function(String title) onAdd;
   final Future<void> Function(int id, bool isDone) onToggle;
   final Future<void> Function(int id) onDelete;
+  final List<WatchlistItem> watchlist;
+  final ValueChanged<String>? onSendToChat;
 
   @override
   State<ChecklistView> createState() => _ChecklistViewState();
@@ -770,6 +775,12 @@ class _ChecklistViewState extends State<ChecklistView> {
 
     return Column(
       children: [
+        if (widget.onSendToChat != null)
+          DateRouletteCard(
+            checklist: widget.items,
+            watchlist: widget.watchlist,
+            onSendToChat: widget.onSendToChat!,
+          ),
         Padding(
           padding: EdgeInsets.all(s.md),
           child: Row(

@@ -50,6 +50,16 @@ type WidgetSyncPayload struct {
 	UpdatedAtMs   int64
 }
 
+// LocketPushPayload notifies the partner with a dedicated high-priority Locket photo push (v1.2.0).
+type LocketPushPayload struct {
+	MediaID    string
+	URL        string
+	ThumbURL   string
+	Caption    string
+	SenderName string
+	SentAtMs   int64
+}
+
 // Notifier dispatches push wake-ups (FCM HTTP v1 in prod, NoopNotifier in local dev).
 type Notifier interface {
 	SendIncomingCall(ctx context.Context, targetUserID int64, p CallPushPayload) error
@@ -57,6 +67,7 @@ type Notifier interface {
 	SendChatMessage(ctx context.Context, targetUserID int64, p ChatPushPayload) error
 	SendNudge(ctx context.Context, targetUserID int64, p NudgePushPayload) error
 	SendWidgetSync(ctx context.Context, targetUserID int64, p WidgetSyncPayload) error
+	SendLocketPhoto(ctx context.Context, targetUserID int64, p LocketPushPayload) error
 	Mode() string
 }
 

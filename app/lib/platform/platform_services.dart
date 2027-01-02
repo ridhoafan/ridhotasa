@@ -2,11 +2,13 @@ import 'app_updater.dart';
 import 'audio_route_controller.dart';
 import 'ldr_home_widget_bridge.dart';
 import 'native_call_bridge.dart';
+import 'notification_bridge.dart';
 import 'pip_bridge.dart';
 import 'push_doorbell_service.dart';
 import 'rtc_platform_adapters.dart';
 import 'screen_share_service_bridge.dart';
 import 'sound_fx_service.dart';
+import 'voice_note_recorder.dart';
 import 'windows_desktop_bridge.dart';
 
 export 'app_updater.dart';
@@ -14,11 +16,13 @@ export 'audio_route_controller.dart';
 export 'ldr_home_widget_bridge.dart';
 export 'native_call_bridge.dart';
 export 'native_channel.dart';
+export 'notification_bridge.dart';
 export 'pip_bridge.dart';
 export 'push_doorbell_service.dart';
 export 'rtc_platform_adapters.dart';
 export 'screen_share_service_bridge.dart';
 export 'sound_fx_service.dart';
+export 'voice_note_recorder.dart';
 export 'windows_desktop_bridge.dart';
 
 /// Unified facade holding all native platform bridges for `ridhotasa`.
@@ -33,6 +37,8 @@ class PlatformServices {
     WindowsDesktopBridge? windowsDesktop,
     PipBridge? pip,
     SoundFxService? soundFx,
+    NotificationBridge? notifications,
+    VoiceNoteRecorder? voiceRecorder,
   })  : callBridge = callBridge ?? NativeCallBridge(),
         screenShareBridge = screenShareBridge ?? ScreenShareServiceBridge(),
         audioRoutes = audioRoutes ?? AudioRouteController(),
@@ -41,7 +47,10 @@ class PlatformServices {
         updater = updater ?? AppUpdater(),
         windowsDesktop = windowsDesktop ?? WindowsDesktopBridge(),
         pip = pip ?? PipBridge(),
-        soundFx = soundFx ?? SoundFxService() {
+        soundFx = soundFx ?? SoundFxService(),
+        voiceRecorder = voiceRecorder ?? VoiceNoteRecorder() {
+    this.notifications =
+        notifications ?? NotificationBridge(this.soundFx, this.windowsDesktop);
     callServicePort = NativeCallForegroundServicePort(this.callBridge);
     screenShareServicePort = NativeScreenShareServicePort(this.screenShareBridge);
     audioRoutePort = NativeAudioRoutePort(this.audioRoutes);
@@ -56,6 +65,8 @@ class PlatformServices {
   final WindowsDesktopBridge windowsDesktop;
   final PipBridge pip;
   final SoundFxService soundFx;
+  final VoiceNoteRecorder voiceRecorder;
+  late final NotificationBridge notifications;
 
   late final NativeCallForegroundServicePort callServicePort;
   late final NativeScreenShareServicePort screenShareServicePort;
@@ -69,6 +80,11 @@ class PlatformServices {
     await pushDoorbell.initialize();
     await windowsDesktop.initialize();
     await updater.cleanupStaleUpdates();
+    // Auto-start lightweight remoteMessaging keep-alive on Android when FCM
+    // isn't configured so chat/call/Kangen notifications still ring reliably.
+    if (!pushDoorbell.isFcmEnabled) {
+      await notifications.setKeepAliveEnabled(true);
+    }
   }
 
   void dispose() {
@@ -81,5 +97,7 @@ class PlatformServices {
     windowsDesktop.dispose();
     pip.dispose();
     soundFx.dispose();
+    notifications.dispose();
+    voiceRecorder.dispose();
   }
 }

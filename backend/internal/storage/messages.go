@@ -120,8 +120,39 @@ func (s *Store) GetMessageByID(ctx context.Context, id int64) (Message, error) {
 
 // ListMessages fetches paginated messages for a channel ordered newest-first (id DESC).
 func (s *Store) ListMessages(ctx context.Context, channelID string, beforeID int64, limit int) ([]Message, error) {
+	return s.ListMessagesFiltered(ctx, channelID, "", beforeID, limit)
+}
+
+// ListMessagesFiltered fetches paginated messages for a channel with optional case-insensitive search query.
+func (s *Store) ListMessagesFiltered(ctx context.Context, channelID, query string, beforeID int64, limit int) ([]Message, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	q := strings.TrimSpace(query)
+	if q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		if beforeID > 0 {
+			return s.queryMessages(ctx, `
+				SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
+				       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
+				       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
+				FROM messages m
+				LEFT JOIN media_files f ON f.id = m.media_id
+				WHERE m.channel_id = ? AND m.deleted_at IS NULL AND m.id < ? AND LOWER(m.body) LIKE ?
+				ORDER BY m.id DESC
+				LIMIT ?
+			`, channelID, beforeID, like, limit)
+		}
+		return s.queryMessages(ctx, `
+			SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
+			       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
+			       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
+			FROM messages m
+			LEFT JOIN media_files f ON f.id = m.media_id
+			WHERE m.channel_id = ? AND m.deleted_at IS NULL AND LOWER(m.body) LIKE ?
+			ORDER BY m.id DESC
+			LIMIT ?
+		`, channelID, like, limit)
 	}
 	if beforeID > 0 {
 		return s.queryMessages(ctx, `
@@ -141,6 +172,36 @@ func (s *Store) ListMessages(ctx context.Context, channelID string, beforeID int
 		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
 		FROM messages m
 		LEFT JOIN media_files f ON f.id = m.media_id
+		WHERE m.channel_id = ? AND m.deleted_at IS NULL
+		ORDER BY m.id DESC
+		LIMIT ?
+	`, channelID, limit)
+}
+
+// ListChannelMedia returns media-bearing messages in a channel for the Shared Media Gallery (v1.2.0).
+func (s *Store) ListChannelMedia(ctx context.Context, channelID, kind string, limit int) ([]Message, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 60
+	}
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	if kind != "" {
+		return s.queryMessages(ctx, `
+			SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
+			       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
+			       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
+			FROM messages m
+			INNER JOIN media_files f ON f.id = m.media_id
+			WHERE m.channel_id = ? AND m.deleted_at IS NULL AND m.kind = ?
+			ORDER BY m.id DESC
+			LIMIT ?
+		`, channelID, kind, limit)
+	}
+	return s.queryMessages(ctx, `
+		SELECT m.id, m.channel_id, m.sender_id, m.reply_to_id, m.kind, m.body,
+		       m.media_id, m.album_id, m.is_pinned, m.created_at, m.edited_at,
+		       f.id, f.thumb_path, f.mime_type, f.size_bytes, f.original_name, f.width, f.height, f.duration_ms
+		FROM messages m
+		INNER JOIN media_files f ON f.id = m.media_id
 		WHERE m.channel_id = ? AND m.deleted_at IS NULL
 		ORDER BY m.id DESC
 		LIMIT ?

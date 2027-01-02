@@ -71,10 +71,13 @@ class WidgetSyncWorker(
                 putString("partner_name", partner?.optString("display_name", "ridhotasa") ?: "ridhotasa")
                 putString("status_preset", partner?.optString("status_preset", "offline") ?: "offline")
                 putString("status_text", partner?.optString("status_text", "") ?: "")
+                putString("partner_mood_emoji", partner?.optString("mood_emoji", "") ?: "")
+                putString("partner_mood_label", partner?.optString("mood_label", "") ?: "")
                 putBoolean("in_voice_room", json.optBoolean("in_voice_room", false))
                 putString("pinned_note", json.optString("pinned_note", ""))
                 putInt("day_count", json.optInt("day_count", 0))
                 putLong("next_meetup_at", json.optLong("next_meetup_at", 0L))
+                putString("next_meetup_label", json.optString("next_meetup_label", ""))
                 putString("locket_caption", locket?.optString("caption", "") ?: "")
                 if (localPhotoPath.isNotBlank()) {
                     putString("locket_photo_path", localPhotoPath)

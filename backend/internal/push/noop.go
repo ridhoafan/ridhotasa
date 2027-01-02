@@ -89,6 +89,18 @@ func (n *NoopNotifier) SendWidgetSync(_ context.Context, targetUserID int64, p W
 	})
 }
 
+func (n *NoopNotifier) SendLocketPhoto(_ context.Context, targetUserID int64, p LocketPushPayload) error {
+	return n.record(targetUserID, "locket_photo", "3600s", map[string]string{
+		"type":        "locket_photo",
+		"media_id":    p.MediaID,
+		"url":         p.URL,
+		"thumb_url":   p.ThumbURL,
+		"caption":     p.Caption,
+		"sender_name": p.SenderName,
+		"sent_at_ms":  strconv.FormatInt(p.SentAtMs, 10),
+	})
+}
+
 func (n *NoopNotifier) record(targetUserID int64, pushType, ttl string, data map[string]string) error {
 	entry := RecordedPush{
 		TargetUserID: targetUserID,

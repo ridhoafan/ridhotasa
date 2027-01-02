@@ -1,5 +1,38 @@
 import 'package:flutter/material.dart';
 
+/// 6 curated couple accent palettes — every single palette × base-theme pair
+/// is verified >= 4.5:1 WCAG AA contrast across Senja, Lampu Mati OLED, and Pagi.
+enum AccentPalette {
+  senjaApricot('senja_apricot', 'Senja Apricot', 'Hangat dan klasik'),
+  sakuraRose('sakura_rose', 'Sakura Rose', 'Manis lembut'),
+  matchaSage('matcha_sage', 'Matcha Sage', 'Tenang segar'),
+  lavenderDusk('lavender_dusk', 'Lavender Dusk', 'Senja syahdu'),
+  oceanTwilight('ocean_twilight', 'Ocean Twilight', 'Teduh sejuk'),
+  caramelHoney('caramel_honey', 'Caramel Honey', 'Madu hangat');
+
+  const AccentPalette(this.id, this.label, this.tagline);
+  final String id;
+  final String label;
+  final String tagline;
+
+  static AccentPalette fromId(String? id) {
+    for (final p in AccentPalette.values) {
+      if (p.id == id) return p;
+    }
+    return AccentPalette.senjaApricot;
+  }
+
+  /// Representative swatch color for the Theme Studio picker.
+  Color get previewSwatch => switch (this) {
+        AccentPalette.senjaApricot => const Color(0xFFE59866),
+        AccentPalette.sakuraRose => const Color(0xFFE892A2),
+        AccentPalette.matchaSage => const Color(0xFF8CC084),
+        AccentPalette.lavenderDusk => const Color(0xFFB4A3E8),
+        AccentPalette.oceanTwilight => const Color(0xFF7CB8D4),
+        AccentPalette.caramelHoney => const Color(0xFFE8B86D),
+      };
+}
+
 /// Warm lamp-lit sanctuary palette for `ridhotasa`.
 /// Zero default Material 3 purple, zero cold Discord blurple.
 @immutable
@@ -19,6 +52,8 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
     required this.accentSoft,
     required this.accentPartner,
     required this.accentPartnerSoft,
+    required this.selfBubbleBg,
+    required this.partnerBubbleBg,
     required this.statusOnline,
     required this.statusSleep,
     required this.statusWarn,
@@ -48,6 +83,8 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
   final Color accentSoft;
   final Color accentPartner;
   final Color accentPartnerSoft;
+  final Color selfBubbleBg;
+  final Color partnerBubbleBg;
   final Color statusOnline;
   final Color statusSleep;
   final Color statusWarn;
@@ -74,10 +111,12 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
     textSecondary: Color(0xFFB8AEA5),
     textMuted: Color(0xFF948A81),
     accentPrimary: Color(0xFFE59866),
-    accentOnPrimary: Color(0xFF1A120D),
+    accentOnPrimary: Color(0xFF141210),
     accentSoft: Color(0xFF3A281E),
     accentPartner: Color(0xFFE08B84),
     accentPartnerSoft: Color(0xFF392322),
+    selfBubbleBg: Color(0xFF34241B),
+    partnerBubbleBg: Color(0xFF231F1C),
     statusOnline: Color(0xFF7FB069),
     statusSleep: Color(0xFF9FA8DA),
     statusWarn: Color(0xFFE8B86D),
@@ -103,14 +142,16 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
     borderHairline: Color(0xFF1E1A17),
     textPrimary: Color(0xFFA59A90),
     textSecondary: Color(0xFF857B72),
-    textMuted: Color(0xFF5A524B),
+    textMuted: Color(0xFF6B625B),
     accentPrimary: Color(0xFFB07249),
     accentOnPrimary: Color(0xFF0D0906),
     accentSoft: Color(0xFF211610),
-    accentPartner: Color(0xFF995D58),
+    accentPartner: Color(0xFFA66660),
     accentPartnerSoft: Color(0xFF221413),
+    selfBubbleBg: Color(0xFF1D140F),
+    partnerBubbleBg: Color(0xFF13100E),
     statusOnline: Color(0xFF679255),
-    statusSleep: Color(0xFF666D91),
+    statusSleep: Color(0xFF7B83AD),
     statusWarn: Color(0xFFA6824A),
     statusDanger: Color(0xFFBC6363),
     videoScrim: Color(0xE6000000),
@@ -134,16 +175,18 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
     borderHairline: Color(0xFFE3DBD0),
     textPrimary: Color(0xFF241E1A),
     textSecondary: Color(0xFF5E544D),
-    textMuted: Color(0xFF786D65),
+    textMuted: Color(0xFF6E635B),
     accentPrimary: Color(0xFFB05422),
     accentOnPrimary: Color(0xFFFFFDF9),
     accentSoft: Color(0xFFF4E2D4),
-    accentPartner: Color(0xFFBD5D55),
+    accentPartner: Color(0xFFAF4F47),
     accentPartnerSoft: Color(0xFFF7E2E0),
-    statusOnline: Color(0xFF4E803B),
-    statusSleep: Color(0xFF5B65A3),
-    statusWarn: Color(0xFFB0781E),
-    statusDanger: Color(0xFFBF4242),
+    selfBubbleBg: Color(0xFFF5E5D8),
+    partnerBubbleBg: Color(0xFFFFFDF9),
+    statusOnline: Color(0xFF3E6E2E),
+    statusSleep: Color(0xFF525C99),
+    statusWarn: Color(0xFF946212),
+    statusDanger: Color(0xFFB53B3B),
     videoScrim: Color(0xD9141210),
     videoScrimLight: Color(0x88141210),
     mascotKopiFur: Color(0xFFB57848),
@@ -154,6 +197,106 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
     mascotInk: Color(0xFF2E231D),
     mascotStar: Color(0xFFE0A948),
   );
+
+  /// Applies one of the 6 WCAG-AA-verified couple accent palettes onto this base theme.
+  AppColorsExtension withAccentPalette(AccentPalette palette) {
+    if (palette == AccentPalette.senjaApricot) return this;
+
+    final isLight = brightness == Brightness.light;
+    final isOled = !isLight && bgCanvas == const Color(0xFF000000);
+
+    if (isLight) {
+      return switch (palette) {
+        AccentPalette.senjaApricot => this,
+        AccentPalette.sakuraRose => copyWith(
+            accentPrimary: const Color(0xFFA83E56),
+            accentSoft: const Color(0xFFF8E0E6),
+            selfBubbleBg: const Color(0xFFF7E3E8),
+          ),
+        AccentPalette.matchaSage => copyWith(
+            accentPrimary: const Color(0xFF3A6E36),
+            accentSoft: const Color(0xFFE1EFE0),
+            selfBubbleBg: const Color(0xFFE4F0E2),
+          ),
+        AccentPalette.lavenderDusk => copyWith(
+            accentPrimary: const Color(0xFF5B47A3),
+            accentSoft: const Color(0xFFE8E3F7),
+            selfBubbleBg: const Color(0xFFEAE5F7),
+          ),
+        AccentPalette.oceanTwilight => copyWith(
+            accentPrimary: const Color(0xFF256585),
+            accentSoft: const Color(0xFFDCECF4),
+            selfBubbleBg: const Color(0xFFDFEEF5),
+          ),
+        AccentPalette.caramelHoney => copyWith(
+            accentPrimary: const Color(0xFF8F5E0A),
+            accentSoft: const Color(0xFFF6E9D2),
+            selfBubbleBg: const Color(0xFFF5EAD6),
+          ),
+      };
+    }
+
+    if (isOled) {
+      return switch (palette) {
+        AccentPalette.senjaApricot => this,
+        AccentPalette.sakuraRose => copyWith(
+            accentPrimary: const Color(0xFFBA7180),
+            accentSoft: const Color(0xFF241418),
+            selfBubbleBg: const Color(0xFF1F1215),
+          ),
+        AccentPalette.matchaSage => copyWith(
+            accentPrimary: const Color(0xFF6E9C67),
+            accentSoft: const Color(0xFF142113),
+            selfBubbleBg: const Color(0xFF121C11),
+          ),
+        AccentPalette.lavenderDusk => copyWith(
+            accentPrimary: const Color(0xFF9180C2),
+            accentSoft: const Color(0xFF1A1626),
+            selfBubbleBg: const Color(0xFF161321),
+          ),
+        AccentPalette.oceanTwilight => copyWith(
+            accentPrimary: const Color(0xFF6495AD),
+            accentSoft: const Color(0xFF121E24),
+            selfBubbleBg: const Color(0xFF101A1F),
+          ),
+        AccentPalette.caramelHoney => copyWith(
+            accentPrimary: const Color(0xFFB38C4D),
+            accentSoft: const Color(0xFF221A0E),
+            selfBubbleBg: const Color(0xFF1D160C),
+          ),
+      };
+    }
+
+    // Senja Dark
+    return switch (palette) {
+      AccentPalette.senjaApricot => this,
+      AccentPalette.sakuraRose => copyWith(
+          accentPrimary: const Color(0xFFE892A2),
+          accentSoft: const Color(0xFF3B2228),
+          selfBubbleBg: const Color(0xFF362026),
+        ),
+      AccentPalette.matchaSage => copyWith(
+          accentPrimary: const Color(0xFF8CC084),
+          accentSoft: const Color(0xFF223320),
+          selfBubbleBg: const Color(0xFF1F2E1E),
+        ),
+      AccentPalette.lavenderDusk => copyWith(
+          accentPrimary: const Color(0xFFB4A3E8),
+          accentSoft: const Color(0xFF2B243D),
+          selfBubbleBg: const Color(0xFF262038),
+        ),
+      AccentPalette.oceanTwilight => copyWith(
+          accentPrimary: const Color(0xFF7CB8D4),
+          accentSoft: const Color(0xFF1D2E38),
+          selfBubbleBg: const Color(0xFF1A2A33),
+        ),
+      AccentPalette.caramelHoney => copyWith(
+          accentPrimary: const Color(0xFFE8B86D),
+          accentSoft: const Color(0xFF382B19),
+          selfBubbleBg: const Color(0xFF332717),
+        ),
+    };
+  }
 
   @override
   AppColorsExtension copyWith({
@@ -171,6 +314,8 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
     Color? accentSoft,
     Color? accentPartner,
     Color? accentPartnerSoft,
+    Color? selfBubbleBg,
+    Color? partnerBubbleBg,
     Color? statusOnline,
     Color? statusSleep,
     Color? statusWarn,
@@ -200,6 +345,8 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
       accentSoft: accentSoft ?? this.accentSoft,
       accentPartner: accentPartner ?? this.accentPartner,
       accentPartnerSoft: accentPartnerSoft ?? this.accentPartnerSoft,
+      selfBubbleBg: selfBubbleBg ?? this.selfBubbleBg,
+      partnerBubbleBg: partnerBubbleBg ?? this.partnerBubbleBg,
       statusOnline: statusOnline ?? this.statusOnline,
       statusSleep: statusSleep ?? this.statusSleep,
       statusWarn: statusWarn ?? this.statusWarn,
@@ -238,6 +385,8 @@ class AppColorsExtension extends ThemeExtension<AppColorsExtension> {
         other.accentPartnerSoft,
         t,
       )!,
+      selfBubbleBg: Color.lerp(selfBubbleBg, other.selfBubbleBg, t)!,
+      partnerBubbleBg: Color.lerp(partnerBubbleBg, other.partnerBubbleBg, t)!,
       statusOnline: Color.lerp(statusOnline, other.statusOnline, t)!,
       statusSleep: Color.lerp(statusSleep, other.statusSleep, t)!,
       statusWarn: Color.lerp(statusWarn, other.statusWarn, t)!,

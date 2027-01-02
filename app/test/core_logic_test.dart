@@ -257,4 +257,54 @@ void main() {
       expect(item.toJson(), equals(locketJson));
     });
   });
+
+  group('v1.2.0 CoupleMilestone, Mood & AppearancePreferences', () {
+    test('CoupleMilestone round-trips JSON and computes daysFromNow', () {
+      final msJson = <String, dynamic>{
+        'id': 3,
+        'title': 'Ketemu Jogja',
+        'target_date': '2027-07-20',
+        'icon': 'train',
+        'kind': 'countdown',
+        'is_pinned_widget': true,
+        'created_by': 1,
+        'created_at': 1735280000000,
+        'updated_at': 1735280005000,
+      };
+      final ms = CoupleMilestone.fromJson(msJson);
+      expect(ms.title, 'Ketemu Jogja');
+      expect(ms.isPinnedWidget, isTrue);
+      expect(ms.toJson(), equals(msJson));
+      expect(ms.daysFromNow(DateTime(2027, 7, 10)), equals(10));
+    });
+
+    test('AppearancePreferences round-trips and evaluates overnight quiet hours', () {
+      const prefs = AppearancePreferences(
+        baseTheme: 'senja',
+        accentPaletteId: 'sakura',
+        bubbleStyle: 'whatsapp',
+        wallpaperMode: 'pattern_stars',
+        wallpaperDim: 0.4,
+        textScale: 1.1,
+        widgetStyle: 'full_photo',
+        chatSoundPreset: 'chime',
+        ringtonePreset: 'piano',
+        vibrationEnabled: true,
+        quietHoursEnabled: true,
+        quietStartHour: 23,
+        quietEndHour: 7,
+        keepAliveEnabled: true,
+      );
+      final rt = AppearancePreferences.fromJson(prefs.toJson());
+      expect(rt.accentPaletteId, 'sakura');
+      expect(rt.bubbleStyle, 'whatsapp');
+      expect(rt.widgetStyle, 'full_photo');
+      expect(rt.isInQuietHours(DateTime(2027, 1, 2, 23, 30)), isTrue);
+      expect(rt.isInQuietHours(DateTime(2027, 1, 2, 3, 15)), isTrue);
+      expect(rt.isInQuietHours(DateTime(2027, 1, 2, 12, 0)), isFalse);
+
+      final quietOff = prefs.copyWith(quietHoursEnabled: false);
+      expect(quietOff.isInQuietHours(DateTime(2027, 1, 2, 2, 0)), isFalse);
+    });
+  });
 }

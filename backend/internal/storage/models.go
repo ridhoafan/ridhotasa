@@ -1,16 +1,23 @@
 package storage
 
+import "time"
+
 // UserProfile matches contracts/openapi.yaml#/components/schemas/UserProfile.
 type UserProfile struct {
-	ID           int64   `json:"id"`
-	Username     string  `json:"username"`
-	DisplayName  string  `json:"display_name"`
-	Role         string  `json:"role"`
-	AvatarURL    *string `json:"avatar_url"`
-	StatusPreset string  `json:"status_preset"`
-	StatusText   string  `json:"status_text"`
-	IsOnline     bool    `json:"is_online"`
-	LastSeenAt   int64   `json:"last_seen_at"`
+	ID              int64   `json:"id"`
+	Username        string  `json:"username"`
+	DisplayName     string  `json:"display_name"`
+	Role            string  `json:"role"`
+	AvatarURL       *string `json:"avatar_url"`
+	StatusPreset    string  `json:"status_preset"`
+	StatusText      string  `json:"status_text"`
+	IsOnline        bool    `json:"is_online"`
+	LastSeenAt      int64   `json:"last_seen_at"`
+	MoodEmoji       string  `json:"mood_emoji,omitempty"`
+	MoodLabel       string  `json:"mood_label,omitempty"`
+	MoodNote        string  `json:"mood_note,omitempty"`
+	MoodUpdatedAt   int64   `json:"mood_updated_at,omitempty"`
+	StatusExpiresAt *int64  `json:"status_expires_at,omitempty"`
 }
 
 // UserRecord holds internal user fields including password hash.
@@ -24,6 +31,11 @@ type UserRecord struct {
 	StatusPreset    string
 	StatusText      string
 	StatusUpdatedAt int64
+	StatusExpiresAt *int64
+	MoodEmoji       string
+	MoodLabel       string
+	MoodNote        string
+	MoodUpdatedAt   int64
 	LastSeenAt      int64
 	CreatedAt       int64
 }
@@ -35,16 +47,29 @@ func (u UserRecord) ToProfile(isOnline bool) UserProfile {
 		s := "/api/media/" + *u.AvatarMediaID + "/thumb"
 		avatarURL = &s
 	}
+	statusPreset := u.StatusPreset
+	statusText := u.StatusText
+	statusExpiresAt := u.StatusExpiresAt
+	if statusExpiresAt != nil && *statusExpiresAt > 0 && time.Now().UnixMilli() > *statusExpiresAt {
+		statusPreset = "online"
+		statusText = ""
+		statusExpiresAt = nil
+	}
 	return UserProfile{
-		ID:           u.ID,
-		Username:     u.Username,
-		DisplayName:  u.DisplayName,
-		Role:         u.Role,
-		AvatarURL:    avatarURL,
-		StatusPreset: u.StatusPreset,
-		StatusText:   u.StatusText,
-		IsOnline:     isOnline,
-		LastSeenAt:   u.LastSeenAt,
+		ID:              u.ID,
+		Username:        u.Username,
+		DisplayName:     u.DisplayName,
+		Role:            u.Role,
+		AvatarURL:       avatarURL,
+		StatusPreset:    statusPreset,
+		StatusText:      statusText,
+		IsOnline:        isOnline,
+		LastSeenAt:      u.LastSeenAt,
+		MoodEmoji:       u.MoodEmoji,
+		MoodLabel:       u.MoodLabel,
+		MoodNote:        u.MoodNote,
+		MoodUpdatedAt:   u.MoodUpdatedAt,
+		StatusExpiresAt: statusExpiresAt,
 	}
 }
 
@@ -88,15 +113,17 @@ type AuthLoginResponse struct {
 
 // Channel matches contracts/openapi.yaml#/components/schemas/Channel.
 type Channel struct {
-	ID          string `json:"id"`
-	Slug        string `json:"slug"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Icon        string `json:"icon"`
-	IsSystem    bool   `json:"is_system"`
-	Position    int    `json:"position"`
-	UnreadCount int    `json:"unread_count"`
-	CreatedAt   int64  `json:"created_at"`
+	ID                string `json:"id"`
+	Slug              string `json:"slug"`
+	Name              string `json:"name"`
+	Kind              string `json:"kind"`
+	Icon              string `json:"icon"`
+	Topic             string `json:"topic,omitempty"`
+	IsSystem          bool   `json:"is_system"`
+	Position          int    `json:"position"`
+	UnreadCount       int    `json:"unread_count"`
+	PartnerLastReadID int64  `json:"partner_last_read_id,omitempty"`
+	CreatedAt         int64  `json:"created_at"`
 }
 
 // ChannelsListResponse matches contracts/examples/rest_channels_list_response.json.
@@ -196,6 +223,19 @@ type LocketHistoryItem struct {
 	Caption   string  `json:"caption"`
 	SenderID  int64   `json:"sender_id"`
 	CreatedAt int64   `json:"created_at"`
+}
+
+// CoupleMilestone represents a special countdown or anniversary event (v1.2.0).
+type CoupleMilestone struct {
+	ID             int64  `json:"id"`
+	Title          string `json:"title"`
+	TargetDate     string `json:"target_date"`
+	Icon           string `json:"icon"`
+	Kind           string `json:"kind"`
+	IsPinnedWidget bool   `json:"is_pinned_widget"`
+	CreatedBy      int64  `json:"created_by"`
+	CreatedAt      int64  `json:"created_at"`
+	UpdatedAt      int64  `json:"updated_at"`
 }
 
 // WatchlistItem matches contracts/openapi.yaml#/components/schemas/WatchlistItem.

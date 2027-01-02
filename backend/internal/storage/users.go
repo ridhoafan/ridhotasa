@@ -68,7 +68,9 @@ func (s *Store) ListSlotCards(ctx context.Context) ([]SlotCard, error) {
 func (s *Store) GetUserByID(ctx context.Context, id int64) (UserRecord, error) {
 	return s.scanUser(s.readDB.QueryRowContext(ctx, `
 		SELECT id, username, display_name, password_hash, role, avatar_media_id,
-		       status_preset, status_text, status_updated_at, last_seen_at, created_at
+		       status_preset, status_text, status_updated_at, status_expires_at,
+		       mood_emoji, mood_label, mood_note, mood_updated_at,
+		       last_seen_at, created_at
 		FROM users WHERE id = ?
 	`, id))
 }
@@ -77,7 +79,9 @@ func (s *Store) GetUserByID(ctx context.Context, id int64) (UserRecord, error) {
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (UserRecord, error) {
 	return s.scanUser(s.readDB.QueryRowContext(ctx, `
 		SELECT id, username, display_name, password_hash, role, avatar_media_id,
-		       status_preset, status_text, status_updated_at, last_seen_at, created_at
+		       status_preset, status_text, status_updated_at, status_expires_at,
+		       mood_emoji, mood_label, mood_note, mood_updated_at,
+		       last_seen_at, created_at
 		FROM users WHERE LOWER(username) = LOWER(?)
 	`, username))
 }
@@ -94,9 +98,12 @@ func (s *Store) GetPartnerByUserID(ctx context.Context, userID int64) (UserRecor
 func (s *Store) scanUser(row *sql.Row) (UserRecord, error) {
 	var u UserRecord
 	var avatar sql.NullString
+	var statusExpires sql.NullInt64
 	err := row.Scan(
 		&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Role,
-		&avatar, &u.StatusPreset, &u.StatusText, &u.StatusUpdatedAt, &u.LastSeenAt, &u.CreatedAt,
+		&avatar, &u.StatusPreset, &u.StatusText, &u.StatusUpdatedAt, &statusExpires,
+		&u.MoodEmoji, &u.MoodLabel, &u.MoodNote, &u.MoodUpdatedAt,
+		&u.LastSeenAt, &u.CreatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserRecord{}, ErrNotFound
@@ -107,6 +114,10 @@ func (s *Store) scanUser(row *sql.Row) (UserRecord, error) {
 	if avatar.Valid && avatar.String != "" {
 		v := avatar.String
 		u.AvatarMediaID = &v
+	}
+	if statusExpires.Valid && statusExpires.Int64 > 0 {
+		v := statusExpires.Int64
+		u.StatusExpiresAt = &v
 	}
 	return u, nil
 }
@@ -150,8 +161,13 @@ func (s *Store) UpdateUserProfile(ctx context.Context, userID int64, displayName
 	return u, nil
 }
 
-// UpdateUserStatus updates status_preset and status_text.
+// UpdateUserStatus updates status_preset and status_text (without expiry).
 func (s *Store) UpdateUserStatus(ctx context.Context, userID int64, preset, text string) (UserRecord, error) {
+	return s.UpdateUserStatusWithExpiry(ctx, userID, preset, text, nil)
+}
+
+// UpdateUserStatusWithExpiry updates status_preset, status_text, and optional status_expires_at.
+func (s *Store) UpdateUserStatusWithExpiry(ctx context.Context, userID int64, preset, text string, expiresAt *int64) (UserRecord, error) {
 	switch preset {
 	case "online", "busy", "nobar", "sleep", "offline":
 	default:
@@ -160,9 +176,27 @@ func (s *Store) UpdateUserStatus(ctx context.Context, userID int64, preset, text
 	now := nowMs()
 	res, err := s.writeDB.ExecContext(ctx, `
 		UPDATE users
-		SET status_preset = ?, status_text = ?, status_updated_at = ?, last_seen_at = ?
+		SET status_preset = ?, status_text = ?, status_updated_at = ?, status_expires_at = ?, last_seen_at = ?
 		WHERE id = ?
-	`, preset, text, now, now, userID)
+	`, preset, text, now, expiresAt, now, userID)
+	if err != nil {
+		return UserRecord{}, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return UserRecord{}, ErrNotFound
+	}
+	return s.GetUserByID(ctx, userID)
+}
+
+// UpdateUserMood updates daily mood check-in fields (v1.2.0).
+func (s *Store) UpdateUserMood(ctx context.Context, userID int64, emoji, label, note string) (UserRecord, error) {
+	now := nowMs()
+	res, err := s.writeDB.ExecContext(ctx, `
+		UPDATE users
+		SET mood_emoji = ?, mood_label = ?, mood_note = ?, mood_updated_at = ?, last_seen_at = ?
+		WHERE id = ?
+	`, emoji, label, note, now, now, userID)
 	if err != nil {
 		return UserRecord{}, err
 	}

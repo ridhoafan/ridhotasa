@@ -208,6 +208,7 @@ class ApiClient {
   Future<UserProfile> updateStatus({
     required String statusPreset,
     required String statusText,
+    int? expiresInMinutes,
   }) async {
     final data = await _requestJson(
       'PUT',
@@ -215,6 +216,37 @@ class ApiClient {
       body: {
         'status_preset': statusPreset,
         'status_text': statusText,
+        if (expiresInMinutes != null) 'expires_in_minutes': expiresInMinutes,
+      },
+    );
+    return UserProfile.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Alias for [updateStatus] with optional auto-expiry (`expiresInMinutes`).
+  Future<UserProfile> updateMyStatus({
+    required String statusPreset,
+    required String statusText,
+    int? expiresInMinutes,
+  }) =>
+      updateStatus(
+        statusPreset: statusPreset,
+        statusText: statusText,
+        expiresInMinutes: expiresInMinutes,
+      );
+
+  /// Updates the current user's Daily Mood Check-In (`PUT /api/me/mood`).
+  Future<UserProfile> updateMyMood({
+    required String emoji,
+    required String label,
+    String note = '',
+  }) async {
+    final data = await _requestJson(
+      'PUT',
+      '/api/me/mood',
+      body: {
+        'mood_emoji': emoji,
+        'mood_label': label,
+        'mood_note': note,
       },
     );
     return UserProfile.fromJson(data as Map<String, dynamic>);
@@ -254,6 +286,7 @@ class ApiClient {
     String channelId, {
     String? name,
     String? icon,
+    String? topic,
     int? position,
   }) async {
     final data = await _requestJson(
@@ -262,6 +295,7 @@ class ApiClient {
       body: {
         if (name != null) 'name': name,
         if (icon != null) 'icon': icon,
+        if (topic != null) 'topic': topic,
         if (position != null) 'position': position,
       },
     );
@@ -276,18 +310,56 @@ class ApiClient {
     String channelId, {
     int? beforeId,
     int limit = 50,
+    String? query,
   }) async {
-    final query = <String, String>{
+    final params = <String, String>{
       'limit': '$limit',
       if (beforeId != null) 'before_id': '$beforeId',
+      if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
     };
     final data = await _requestJson(
       'GET',
       '/api/channels/$channelId/messages',
-      query: query,
+      query: params,
     );
     final list = data is Map<String, dynamic>
         ? (data['messages'] as List<dynamic>? ?? const [])
+        : data is List<dynamic>
+            ? data
+            : const [];
+    return list
+        .map((e) => Message.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  /// Searches messages within [channelId] via `GET /api/channels/{id}/messages?q=`.
+  Future<List<Message>> searchMessages(
+    String channelId,
+    String query, {
+    int limit = 50,
+  }) =>
+      listMessages(channelId, query: query, limit: limit);
+
+  /// Lists shared media messages in [channelId] (`image`, `voice`, `video`).
+  Future<List<Message>> listChannelMedia(
+    String channelId, {
+    String? kind,
+    int limit = 60,
+  }) async {
+    final params = <String, String>{
+      'limit': '$limit',
+      if (kind != null && kind.isNotEmpty) 'kind': kind,
+    };
+    final data = await _requestJson(
+      'GET',
+      '/api/channels/$channelId/media',
+      query: params,
+    );
+    final list = data is Map<String, dynamic>
+        ? (data['messages'] as List<dynamic>? ??
+            data['media'] as List<dynamic>? ??
+            data['items'] as List<dynamic>? ??
+            const [])
         : data is List<dynamic>
             ? data
             : const [];
@@ -359,24 +431,50 @@ class ApiClient {
         .toList(growable: false);
   }
 
-  Future<MediaAttachment> uploadMedia(File file, {String? fileName}) async {
+  Future<MediaAttachment> uploadMedia(
+    File file, {
+    String? fileName,
+    int? durationMs,
+  }) async {
     final uri = Uri.parse('$_baseUrl/api/media');
     final request = http.MultipartRequest('POST', uri)
-      ..headers.addAll(authHeaders())
-      ..files.add(
-        await http.MultipartFile.fromPath(
-          'file',
-          file.path,
-          filename: fileName,
-        ),
-      );
+      ..headers.addAll(authHeaders());
+    if (durationMs != null && durationMs > 0) {
+      request.fields['duration_ms'] = '$durationMs';
+    }
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'file',
+        file.path,
+        filename: fileName,
+      ),
+    );
     final streamed = await _http.send(request);
     final response = await http.Response.fromStream(streamed);
     if (response.statusCode == 401 && await _tryRefresh()) {
-      return uploadMedia(file, fileName: fileName);
+      return uploadMedia(file, fileName: fileName, durationMs: durationMs);
     }
     final decoded = _decodeResponse(response);
     return MediaAttachment.fromJson(decoded as Map<String, dynamic>);
+  }
+
+  /// Uploads a recorded `.m4a` voice note and sends it as a `kind: 'voice'` message.
+  Future<Message> uploadVoiceNote({
+    required String channelId,
+    required String filePath,
+    required int durationMs,
+    String body = '',
+    int? replyToId,
+  }) async {
+    final file = File(filePath);
+    final media = await uploadMedia(file, durationMs: durationMs);
+    return sendMessage(
+      channelId,
+      body: body,
+      kind: 'voice',
+      mediaId: media.id,
+      replyToId: replyToId,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -642,6 +740,71 @@ class ApiClient {
 
   Future<void> deleteChecklistItem(int id) async {
     await _requestJson('DELETE', '/api/ldr/checklist/$id', expectEmpty: true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Couple Milestones / Special Countdowns (v1.2.0)
+  // ---------------------------------------------------------------------------
+
+  Future<List<CoupleMilestone>> listMilestones() async {
+    final data = await _requestJson('GET', '/api/ldr/milestones');
+    final list = data is Map<String, dynamic>
+        ? (data['milestones'] as List<dynamic>? ??
+            data['items'] as List<dynamic>? ??
+            const [])
+        : data is List<dynamic>
+            ? data
+            : const [];
+    return list
+        .map((e) => CoupleMilestone.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  Future<CoupleMilestone> createMilestone({
+    required String title,
+    required String targetDate,
+    String icon = 'heart',
+    String kind = 'countdown',
+    bool isPinnedWidget = false,
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/ldr/milestones',
+      body: {
+        'title': title,
+        'target_date': targetDate,
+        'icon': icon,
+        'kind': kind,
+        'is_pinned_widget': isPinnedWidget,
+      },
+    );
+    return CoupleMilestone.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<CoupleMilestone> updateMilestone(
+    int id, {
+    String? title,
+    String? targetDate,
+    String? icon,
+    String? kind,
+    bool? isPinnedWidget,
+  }) async {
+    final data = await _requestJson(
+      'PATCH',
+      '/api/ldr/milestones/$id',
+      body: {
+        if (title != null) 'title': title,
+        if (targetDate != null) 'target_date': targetDate,
+        if (icon != null) 'icon': icon,
+        if (kind != null) 'kind': kind,
+        if (isPinnedWidget != null) 'is_pinned_widget': isPinnedWidget,
+      },
+    );
+    return CoupleMilestone.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteMilestone(int id) async {
+    await _requestJson('DELETE', '/api/ldr/milestones/$id', expectEmpty: true);
   }
 
   // ---------------------------------------------------------------------------

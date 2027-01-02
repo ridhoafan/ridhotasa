@@ -14,9 +14,9 @@ import '../../theme/app_theme.dart';
 import '../copy/app_copy.dart';
 import '../mascots/mascot_widgets.dart';
 
-/// Central reactive UI coordinator for `ridhotasa` v1.1.0.
+/// Central reactive UI coordinator for `ridhotasa` v1.2.0.
 /// Uses granular [ValueNotifier]s so high-frequency state (call timer, audio VU,
-/// telemetry, PiP mode) NEVER triggers full-screen or video renderer rebuilds.
+/// telemetry, PiP mode, recording timer) NEVER triggers full-tree rebuilds.
 class AppController extends ChangeNotifier {
   AppController({
     required this.themeController,
@@ -58,6 +58,7 @@ class AppController extends ChangeNotifier {
     bool camOn = false,
     bool remoteCameraActive = false,
     bool remoteScreenActive = false,
+    AppearancePreferences? preferences,
   }) {
     final tc = themeController ?? ThemeController();
     final ctrl = AppController(
@@ -66,6 +67,10 @@ class AppController extends ChangeNotifier {
       previewMode: true,
     );
     ctrl._hydrated = true;
+    if (preferences != null) {
+      ctrl.appearance.value = preferences;
+      ctrl._applyAppearanceToTheme(preferences);
+    }
     ctrl._selfUser = const UserProfile(
       id: 1,
       username: 'ridho',
@@ -75,6 +80,9 @@ class AppController extends ChangeNotifier {
       statusText: 'Siap ngobrol nih',
       isOnline: true,
       lastSeenAt: 1735280000000,
+      moodEmoji: '☀️',
+      moodLabel: 'Senang',
+      moodNote: 'Lagi semangat bikin ridhotasa!',
     );
     ctrl._partnerUser = const UserProfile(
       id: 2,
@@ -85,6 +93,9 @@ class AppController extends ChangeNotifier {
       statusText: 'Yuk tonton bareng!',
       isOnline: true,
       lastSeenAt: 1735280000000,
+      moodEmoji: '🥺',
+      moodLabel: 'Kangen',
+      moodNote: 'Pengen nobar malam ini',
     );
     ctrl._channels = const <Channel>[
       Channel(
@@ -95,6 +106,7 @@ class AppController extends ChangeNotifier {
         icon: 'chat_bubble',
         isSystem: true,
         position: 0,
+        partnerLastReadId: 2,
         createdAt: 1735280000000,
       ),
       Channel(
@@ -118,6 +130,7 @@ class AppController extends ChangeNotifier {
         createdAt: 1735280000000,
       ),
     ];
+    ctrl._partnerLastReadByChannel['obrolan'] = 2;
     ctrl._activeChannelId = 'obrolan';
     ctrl._messagesByChannel['obrolan'] = const <Message>[
       Message(
@@ -153,6 +166,19 @@ class AppController extends ChangeNotifier {
         updatedAt: 1735280000000,
       ),
     ];
+    ctrl._milestones = const <CoupleMilestone>[
+      CoupleMilestone(
+        id: 1,
+        title: 'Ketemu di Jogja',
+        targetDate: '2027-02-14',
+        icon: 'flight',
+        kind: 'countdown',
+        isPinnedWidget: true,
+        createdBy: 1,
+        createdAt: 1735280000000,
+        updatedAt: 1735280000000,
+      ),
+    ];
     ctrl._watchlist = const <WatchlistItem>[
       WatchlistItem(
         id: 1,
@@ -181,7 +207,7 @@ class AppController extends ChangeNotifier {
       pinnedNote: 'Jangan lupa minum air putih ya sayang',
       pinnedNoteBy: 2,
       dayCount: 412,
-      nextMeetupLabel: 'Ketemu bulan depan',
+      nextMeetupLabel: 'Ketemu di Jogja',
       updatedAt: 1735280000000,
     );
     ctrl.techInspectorUnlocked.value = techInspectorUnlocked;
@@ -207,11 +233,11 @@ class AppController extends ChangeNotifier {
           updateAvailable: true,
           id: 'rel_preview',
           platform: 'android',
-          version: '1.2.0',
-          versionCode: 3,
+          version: '1.3.0',
+          versionCode: 4,
           releaseNotes:
-              'Nobar YouTube makin sinkron dan suara mode tidur lebih jernih.',
-          fileName: 'ridhotasa-1.2.0.apk',
+              'Voice Note makin jernih dan Studio Kustomisasi makin lengkap.',
+          fileName: 'ridhotasa-1.3.0.apk',
           sizeBytes: 14500000,
         ),
       );
@@ -231,6 +257,8 @@ class AppController extends ChangeNotifier {
   late final WatchSyncEngine watchSync;
 
   // Isolated leaf notifiers (never trigger full tree rebuilds)
+  final ValueNotifier<AppearancePreferences> appearance =
+      ValueNotifier<AppearancePreferences>(AppearancePreferences.defaults);
   final ValueNotifier<int> callDurationSeconds = ValueNotifier<int>(0);
   final ValueNotifier<bool> techInspectorUnlocked = ValueNotifier<bool>(false);
   final ValueNotifier<bool> techInspectorOpen = ValueNotifier<bool>(false);
@@ -261,13 +289,15 @@ class AppController extends ChangeNotifier {
   Timer? _typingClearTimer;
   int _reactionCounter = 0;
   bool _lastPartnerInRoom = false;
+  bool _appInForeground = true;
+  String? _lastNotifiedLocketMediaId;
 
   bool _hydrated = false;
   bool _loadingSlots = false;
   bool _authSubmitting = false;
   String? _authError;
   String _serverUrl = kDefaultServerUrl;
-  String _appVersionLabel = '1.1.0+2';
+  String _appVersionLabel = '1.2.0+3';
   String? _deviceId;
 
   UserProfile? _selfUser;
@@ -277,13 +307,15 @@ class AppController extends ChangeNotifier {
   String _activeChannelId = 'obrolan';
   final Map<String, List<Message>> _messagesByChannel =
       <String, List<Message>>{};
+  final Map<String, int> _partnerLastReadByChannel = <String, int>{};
 
-  // v1.1.0 Permanent Memories, Albums & Locket History
+  // Permanent Memories, Albums, Locket History & Couple Milestones
   List<MemoryAlbum> _memoryAlbums = const <MemoryAlbum>[];
   List<Message> _memories = const <Message>[];
   int? _selectedAlbumId;
   String _memorySort = 'newest';
   List<LocketHistoryItem> _locketHistory = const <LocketHistoryItem>[];
+  List<CoupleMilestone> _milestones = const <CoupleMilestone>[];
 
   List<WatchlistItem> _watchlist = const <WatchlistItem>[];
   List<ChecklistItem> _checklist = const <ChecklistItem>[];
@@ -311,17 +343,74 @@ class AppController extends ChangeNotifier {
 
   List<Message> messagesFor(String channelId) =>
       _messagesByChannel[channelId] ?? const <Message>[];
+  int partnerLastReadFor(String channelId) =>
+      _partnerLastReadByChannel[channelId] ?? 0;
+
   List<MemoryAlbum> get memoryAlbums => _memoryAlbums;
   List<Message> get memories => _memories;
   int? get selectedAlbumId => _selectedAlbumId;
   String get memorySort => _memorySort;
   List<LocketHistoryItem> get locketHistory => _locketHistory;
+  List<CoupleMilestone> get milestones => _milestones;
   List<WatchlistItem> get watchlist => _watchlist;
   List<ChecklistItem> get checklist => _checklist;
   WidgetSnapshotResponse? get widgetSnapshot => _widgetSnapshot;
 
+  CoupleMilestone? get pinnedMilestone {
+    for (final m in _milestones) {
+      if (m.isPinnedWidget) return m;
+    }
+    return _milestones.isNotEmpty ? _milestones.first : null;
+  }
+
+  void setAppForeground(bool foreground) {
+    _appInForeground = foreground;
+    if (foreground && isAuthenticated) {
+      unawaited(platform.notifications.clearChatNotifications(_activeChannelId));
+      _markActiveChannelRead();
+    }
+  }
+
   void clearUnreadInCallChat() {
     unreadInCallChatCount.value = 0;
+  }
+
+  Future<void> updateAppearance(AppearancePreferences next) async {
+    appearance.value = next;
+    _applyAppearanceToTheme(next);
+    if (!previewMode) {
+      await sessionStore.saveAppearancePreferences(next);
+      await _syncPlatformNotificationPrefs(next);
+      await platform.homeWidget.setWidgetStyle(next.widgetStyle);
+    }
+    notifyListeners();
+  }
+
+  void _applyAppearanceToTheme(AppearancePreferences prefs) {
+    final baseMode = switch (prefs.baseTheme) {
+      'pagi' => AppThemeMode.pagi,
+      'lampuMati' => AppThemeMode.lampuMati,
+      _ => AppThemeMode.senja,
+    };
+    if (!rtc.state.value.sleepMode) {
+      themeController.setTheme(baseMode);
+    }
+    themeController.setAccent(AccentPalette.fromId(prefs.accentPaletteId));
+    themeController.setTextScale(prefs.textScale);
+  }
+
+  Future<void> _syncPlatformNotificationPrefs(
+    AppearancePreferences prefs,
+  ) async {
+    await platform.notifications.configure(
+      chatSoundPreset: prefs.chatSoundPreset,
+      ringtonePreset: prefs.ringtonePreset,
+      vibrationEnabled: prefs.vibrationEnabled,
+      quietHoursEnabled: prefs.quietHoursEnabled,
+      quietStartHour: prefs.quietStartHour,
+      quietEndHour: prefs.quietEndHour,
+      keepAliveEnabled: prefs.keepAliveEnabled,
+    );
   }
 
   Future<void> bootstrap() async {
@@ -330,6 +419,11 @@ class AppController extends ChangeNotifier {
     _serverUrl = await sessionStore.loadServerUrl(fallback: kDefaultServerUrl);
     api.updateBaseUrl(_serverUrl);
     techInspectorUnlocked.value = await sessionStore.isTechInspectorUnlocked();
+
+    final savedAppearance = await sessionStore.loadAppearancePreferences();
+    appearance.value = savedAppearance;
+    _applyAppearanceToTheme(savedAppearance);
+    unawaited(_syncPlatformNotificationPrefs(savedAppearance));
 
     final stored = await sessionStore.loadSession();
     if (stored != null) {
@@ -474,12 +568,14 @@ class AppController extends ChangeNotifier {
           accessToken: api.accessToken!,
         );
       }
+      await _syncPlatformNotificationPrefs(appearance.value);
     }());
 
     await Future.wait([
       refreshChannels(),
       refreshMemories(),
       refreshLocketHistory(),
+      refreshMilestones(),
       refreshWatchlist(),
       refreshChecklist(),
       refreshWidgetSnapshot(),
@@ -496,14 +592,17 @@ class AppController extends ChangeNotifier {
       } catch (_) {}
       await sessionStore.clearSession();
       await platform.homeWidget.clearBackgroundCredentials();
+      await platform.notifications.setKeepAliveEnabled(false);
     }
     _selfUser = null;
     _partnerUser = null;
     _channels = const <Channel>[];
     _messagesByChannel.clear();
+    _partnerLastReadByChannel.clear();
     _memoryAlbums = const <MemoryAlbum>[];
     _memories = const <Message>[];
     _locketHistory = const <LocketHistoryItem>[];
+    _milestones = const <CoupleMilestone>[];
     _watchlist = const <WatchlistItem>[];
     _checklist = const <ChecklistItem>[];
     _widgetSnapshot = null;
@@ -511,13 +610,18 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Channels, Messages, Permanent Memories & Albums, Locket History & Profile
+  // Channels, Messages, Voice Notes, Search, Media Gallery & Read Receipts
   // ---------------------------------------------------------------------------
 
   Future<void> refreshChannels() async {
     if (previewMode) return;
     try {
       _channels = await api.listChannels();
+      for (final ch in _channels) {
+        if (ch.partnerLastReadId > 0) {
+          _partnerLastReadByChannel[ch.id] = ch.partnerLastReadId;
+        }
+      }
       if (_channels.isNotEmpty &&
           !_channels.any((c) => c.id == _activeChannelId)) {
         _activeChannelId = _channels.first.id;
@@ -533,6 +637,7 @@ class AppController extends ChangeNotifier {
     _activeChannelId = channelId;
     notifyListeners();
     await loadMessages(channelId);
+    unawaited(platform.notifications.clearChatNotifications(channelId));
   }
 
   Future<void> createCustomChannel({
@@ -566,15 +671,25 @@ class AppController extends ChangeNotifier {
     String channelId, {
     required String name,
     required String icon,
+    String? topic,
   }) async {
     if (previewMode) {
       _channels = _channels
-          .map((c) => c.id == channelId ? c.copyWith(name: name, icon: icon) : c)
+          .map(
+            (c) => c.id == channelId
+                ? c.copyWith(name: name, icon: icon, topic: topic)
+                : c,
+          )
           .toList(growable: false);
       notifyListeners();
       return;
     }
-    final updated = await api.updateChannel(channelId, name: name, icon: icon);
+    final updated = await api.updateChannel(
+      channelId,
+      name: name,
+      icon: icon,
+      topic: topic,
+    );
     _channels = _channels
         .map((c) => c.id == channelId ? updated : c)
         .toList(growable: false);
@@ -602,7 +717,60 @@ class AppController extends ChangeNotifier {
       final list = await api.listMessages(channelId);
       _messagesByChannel[channelId] = list.reversed.toList(growable: true);
       notifyListeners();
+      _markChannelRead(channelId);
     } catch (_) {}
+  }
+
+  Future<List<Message>> searchChannelMessages(
+    String channelId,
+    String query,
+  ) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const <Message>[];
+    if (previewMode) {
+      return messagesFor(channelId)
+          .where((m) => m.body.toLowerCase().contains(q))
+          .toList(growable: false);
+    }
+    try {
+      return await api.searchMessages(channelId, query);
+    } catch (_) {
+      return messagesFor(channelId)
+          .where((m) => m.body.toLowerCase().contains(q))
+          .toList(growable: false);
+    }
+  }
+
+  Future<List<Message>> loadChannelMedia(String channelId) async {
+    if (previewMode) {
+      return messagesFor(channelId)
+          .where((m) => m.media != null)
+          .toList(growable: false);
+    }
+    try {
+      return await api.listChannelMedia(channelId);
+    } catch (_) {
+      return messagesFor(channelId)
+          .where((m) => m.media != null)
+          .toList(growable: false);
+    }
+  }
+
+  void _markActiveChannelRead() => _markChannelRead(_activeChannelId);
+
+  void _markChannelRead(String channelId) {
+    final uid = _selfUser?.id;
+    if (uid == null || previewMode || !_appInForeground) return;
+    final list = _messagesByChannel[channelId];
+    if (list == null || list.isEmpty) return;
+    final lastId = list.last.id;
+    if (lastId > 0) {
+      ws.sendChatRead(
+        channelId: channelId,
+        userId: uid,
+        lastMessageId: lastId,
+      );
+    }
   }
 
   Future<void> sendTextMessage(
@@ -637,6 +805,25 @@ class AppController extends ChangeNotifier {
     _upsertMessage(sent);
   }
 
+  Future<void> editTextMessage(int messageId, String newBody) async {
+    if (previewMode) {
+      for (final entry in _messagesByChannel.entries) {
+        final idx = entry.value.indexWhere((m) => m.id == messageId);
+        if (idx != -1) {
+          entry.value[idx] = entry.value[idx].copyWith(
+            body: newBody,
+            editedAt: DateTime.now().millisecondsSinceEpoch,
+          );
+          notifyListeners();
+          break;
+        }
+      }
+      return;
+    }
+    final updated = await api.editMessage(messageId, newBody);
+    _upsertMessage(updated);
+  }
+
   Future<void> sendPhotoMessage(
     String channelId,
     File file, {
@@ -652,6 +839,47 @@ class AppController extends ChangeNotifier {
       kind: kind,
       mediaId: media.id,
       albumId: albumId,
+    );
+    _upsertMessage(sent);
+  }
+
+  Future<void> sendVoiceNote(
+    String channelId,
+    VoiceNoteRecording recording, {
+    int? replyToId,
+  }) async {
+    if (previewMode) {
+      final list = List<Message>.from(_messagesByChannel[channelId] ?? const []);
+      list.add(
+        Message(
+          id: DateTime.now().millisecondsSinceEpoch,
+          channelId: channelId,
+          senderId: _selfUser?.id ?? 1,
+          replyToId: replyToId,
+          kind: 'voice',
+          body: '',
+          media: MediaAttachment(
+            id: 'vn_preview',
+            url: recording.filePath,
+            mimeType: recording.mimeType,
+            sizeBytes: 2048,
+            originalName: 'voice.m4a',
+            durationMs: recording.durationMs,
+          ),
+          isPinned: false,
+          reactions: const <ReactionSummary>[],
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      _messagesByChannel[channelId] = list;
+      notifyListeners();
+      return;
+    }
+    final sent = await api.uploadVoiceNote(
+      channelId: channelId,
+      filePath: recording.filePath,
+      durationMs: recording.durationMs,
+      replyToId: replyToId,
     );
     _upsertMessage(sent);
   }
@@ -765,6 +993,91 @@ class AppController extends ChangeNotifier {
       _locketHistory = await api.listLocketHistory(limit: 50);
       notifyListeners();
     } catch (_) {}
+  }
+
+  // Couple Milestones CRUD
+  Future<void> refreshMilestones() async {
+    if (previewMode) return;
+    try {
+      _milestones = await api.listMilestones();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> createMilestone({
+    required String title,
+    required String targetDate,
+    String kind = 'countdown',
+    bool isPinnedWidget = false,
+  }) async {
+    if (previewMode) {
+      final created = CoupleMilestone(
+        id: DateTime.now().millisecondsSinceEpoch,
+        title: title,
+        targetDate: targetDate,
+        icon: kind == 'anniversary' ? 'heart' : 'calendar',
+        kind: kind,
+        isPinnedWidget: isPinnedWidget,
+        createdBy: _selfUser?.id ?? 1,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      _milestones = <CoupleMilestone>[..._milestones, created];
+      notifyListeners();
+      return;
+    }
+    await api.createMilestone(
+      title: title,
+      targetDate: targetDate,
+      kind: kind,
+      isPinnedWidget: isPinnedWidget,
+    );
+    await Future.wait([refreshMilestones(), refreshWidgetSnapshot()]);
+  }
+
+  Future<void> toggleMilestonePin(CoupleMilestone milestone) async {
+    final nextPin = !milestone.isPinnedWidget;
+    if (previewMode) {
+      _milestones = _milestones
+          .map(
+            (m) => m.id == milestone.id
+                ? m.copyWith(isPinnedWidget: nextPin)
+                : (nextPin ? m.copyWith(isPinnedWidget: false) : m),
+          )
+          .toList(growable: false);
+      notifyListeners();
+      return;
+    }
+    await api.updateMilestone(milestone.id, isPinnedWidget: nextPin);
+    await Future.wait([refreshMilestones(), refreshWidgetSnapshot()]);
+  }
+
+  Future<void> deleteMilestone(int id) async {
+    if (!previewMode) {
+      await api.deleteMilestone(id);
+    }
+    _milestones = _milestones.where((m) => m.id != id).toList(growable: false);
+    notifyListeners();
+  }
+
+  Future<void> updateMyMood(String emoji, String label, String note) async {
+    if (previewMode) {
+      _selfUser = _selfUser?.copyWith(
+        moodEmoji: emoji,
+        moodLabel: label,
+        moodNote: note,
+        moodUpdatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      notifyListeners();
+      return;
+    }
+    final updated = await api.updateMyMood(
+      emoji: emoji,
+      label: label,
+      note: note,
+    );
+    _selfUser = updated;
+    notifyListeners();
   }
 
   Future<void> updateMyAvatar(File file) async {
@@ -939,7 +1252,7 @@ class AppController extends ChangeNotifier {
     if (previewMode) return;
     try {
       final snap = await api.getWidgetSnapshot();
-      _applyWidgetSnapshot(snap);
+      _applyWidgetSnapshot(snap, notifyIfNewLocket: false);
     } catch (_) {}
   }
 
@@ -952,7 +1265,7 @@ class AppController extends ChangeNotifier {
     }
     final media = await api.uploadMedia(file);
     final snap = await api.sendLocketPhoto(mediaId: media.id, caption: caption);
-    _applyWidgetSnapshot(snap);
+    _applyWidgetSnapshot(snap, notifyIfNewLocket: false);
     await refreshLocketHistory();
     _emitToast(
       AppCopy.locketSentToast(_partnerUser?.displayName ?? 'pasanganmu'),
@@ -991,15 +1304,20 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> updateMyStatus(String preset, String text) async {
+  Future<void> updateMyStatus(
+    String preset,
+    String text, {
+    int? expiresInMinutes,
+  }) async {
     if (previewMode) {
       _selfUser = _selfUser?.copyWith(statusPreset: preset, statusText: text);
       notifyListeners();
       return;
     }
-    final updated = await api.updateStatus(
+    final updated = await api.updateMyStatus(
       statusPreset: preset,
       statusText: text,
+      expiresInMinutes: expiresInMinutes,
     );
     _selfUser = updated;
     ws.sendPresenceUpdate(statusPreset: preset, statusText: text);
@@ -1072,7 +1390,7 @@ class AppController extends ChangeNotifier {
     final ring = incomingCall.value;
     incomingCall.value = null;
     unawaited(platform.soundFx.stopRinging());
-    await platform.callBridge.dismissIncomingCallNotification();
+    await platform.notifications.dismissIncomingCallNotification();
     if (ring != null && !previewMode) {
       ws.sendCallAccept(callId: ring.callId, camOn: withCamera);
     }
@@ -1086,7 +1404,7 @@ class AppController extends ChangeNotifier {
     final ring = incomingCall.value;
     incomingCall.value = null;
     unawaited(platform.soundFx.stopRinging());
-    await platform.callBridge.dismissIncomingCallNotification();
+    await platform.notifications.dismissIncomingCallNotification();
     if (ring != null && !previewMode) {
       ws.sendCallReject(callId: ring.callId);
     }
@@ -1116,8 +1434,6 @@ class AppController extends ChangeNotifier {
     await platform.audioRoutes.setCommunicationMode(false);
   }
 
-  /// Sleep Video Call (v1.1.0): crossfades to true `#000000` OLED theme &
-  /// Whisper audio preset WITHOUT forcibly killing the camera!
   Future<void> toggleSleepMode([bool? enabled]) async {
     final next = enabled ?? !rtc.state.value.sleepMode;
     HapticFeedback.selectionClick();
@@ -1138,13 +1454,20 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> checkForUpdate({bool silent = false}) async {
-    if (previewMode) return;
+    if (previewMode) {
+      if (!silent) _emitToast(AppCopy.upToDateText);
+      return;
+    }
     final info = await platform.updater.checkForUpdate(
       baseUrl: api.baseUrl,
       accessToken: api.accessToken,
     );
-    if (!silent && info != null && !info.updateAvailable) {
-      _emitToast(AppCopy.upToDateText);
+    if (!silent) {
+      if (info == null) {
+        _emitToast('Tidak bisa memeriksa pembaruan sekarang.');
+      } else if (!info.updateAvailable) {
+        _emitToast(AppCopy.upToDateText);
+      }
     }
   }
 
@@ -1187,7 +1510,7 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Internal Event Handlers
+  // Internal Event Handlers + Audible System Notification Triggers
   // ---------------------------------------------------------------------------
 
   void _onRtcStateChanged() {
@@ -1204,7 +1527,6 @@ class AppController extends ChangeNotifier {
       unreadInCallChatCount.value = 0;
     }
 
-    // Play partner join chime & stop outgoing ring when partner joins
     if (call.partnerInRoom && !_lastPartnerInRoom && call.inRoom) {
       unawaited(platform.soundFx.stopRinging());
       if (!previewMode) {
@@ -1213,7 +1535,6 @@ class AppController extends ChangeNotifier {
     }
     _lastPartnerInRoom = call.partnerInRoom;
 
-    // Keep Android System PiP eligibility synced with active video call
     final hasVideo = call.inRoom &&
         (call.camOn ||
             call.remoteCameraActive ||
@@ -1232,7 +1553,7 @@ class AppController extends ChangeNotifier {
           incomingCall.value = snap.activeRing;
         }
         if (snap.widget != null) {
-          _applyWidgetSnapshot(snap.widget!);
+          _applyWidgetSnapshot(snap.widget!, notifyIfNewLocket: false);
         }
         notifyListeners();
       case WsEventTypes.presenceChanged:
@@ -1243,20 +1564,55 @@ class AppController extends ChangeNotifier {
             statusPreset: p.statusPreset,
             statusText: p.statusText,
             lastSeenAt: p.lastSeenAt,
-            displayName: (env.payload['display_name'] as String?) ??
-                _partnerUser!.displayName,
+            displayName: p.displayName ?? _partnerUser!.displayName,
             avatarUrl: env.payload.containsKey('avatar_url')
-                ? env.payload['avatar_url'] as String?
+                ? p.avatarUrl
                 : _partnerUser!.avatarUrl,
+            moodEmoji: p.moodEmoji ?? _partnerUser!.moodEmoji,
+            moodLabel: p.moodLabel ?? _partnerUser!.moodLabel,
+            moodNote: p.moodNote ?? _partnerUser!.moodNote,
+            moodUpdatedAt: p.moodUpdatedAt ?? _partnerUser!.moodUpdatedAt,
           );
           notifyListeners();
+        }
+      case WsEventTypes.chatReadReceipt:
+      case WsEventTypes.chatRead:
+        final read = ChatReadPayload.fromJson(env.payload);
+        if (read.userId != _selfUser?.id && read.channelId.isNotEmpty) {
+          final prev = _partnerLastReadByChannel[read.channelId] ?? 0;
+          if (read.lastMessageId > prev) {
+            _partnerLastReadByChannel[read.channelId] = read.lastMessageId;
+            notifyListeners();
+          }
         }
       case WsEventTypes.chatMessageCreated:
         final msg = Message.fromJson(env.payload);
         _upsertMessage(msg);
         if (msg.senderId != _selfUser?.id) {
           if (!previewMode) {
-            unawaited(platform.soundFx.playMsgPop());
+            final channelName = _channelNameFor(msg.channelId);
+            final previewBody = msg.kind == 'voice'
+                ? 'Pesan suara'
+                : msg.kind == 'image'
+                    ? 'Mengirim foto'
+                    : msg.body.startsWith('[STICKER:')
+                        ? 'Mengirim stiker Kopi & Mochi'
+                        : msg.body;
+            if (_appInForeground) {
+              unawaited(platform.soundFx.playMsgPop());
+              if (msg.channelId == _activeChannelId) {
+                _markChannelRead(msg.channelId);
+              }
+            }
+            unawaited(
+              platform.notifications.showChatNotification(
+                channelId: msg.channelId,
+                channelName: channelName,
+                senderName: _partnerUser?.displayName ?? 'Pasanganmu',
+                body: previewBody,
+                isAppForeground: _appInForeground,
+              ),
+            );
           }
           if (rtc.state.value.inRoom) {
             unreadInCallChatCount.value = unreadInCallChatCount.value + 1;
@@ -1317,21 +1673,37 @@ class AppController extends ChangeNotifier {
         if (updated.entity == 'channel') unawaited(refreshChannels());
         if (updated.entity == 'watchlist') unawaited(refreshWatchlist());
         if (updated.entity == 'checklist') unawaited(refreshChecklist());
+        if (updated.entity == 'milestone' || updated.entity == 'milestones') {
+          unawaited(refreshMilestones());
+        }
         if (updated.entity == 'couple_meta') {
           unawaited(refreshWidgetSnapshot());
           unawaited(refreshLocketHistory());
+          unawaited(refreshMilestones());
         }
         if (updated.entity == 'memory_album' || updated.entity == 'memories') {
           unawaited(refreshMemories());
         }
       case WsEventTypes.widgetUpdated:
-        _applyWidgetSnapshot(WidgetSnapshotResponse.fromJson(env.payload));
+        _applyWidgetSnapshot(
+          WidgetSnapshotResponse.fromJson(env.payload),
+          notifyIfNewLocket: true,
+        );
         unawaited(refreshLocketHistory());
       case WsEventTypes.nudgeReceived:
         final nudge = NudgePayload.fromJson(env.payload);
         _spawnReaction('\u2764\uFE0F', isHeartBurst: true);
         if (nudge.senderId != _selfUser?.id) {
-          if (!previewMode) unawaited(platform.soundFx.playKangen());
+          if (!previewMode) {
+            unawaited(platform.soundFx.playKangen());
+            unawaited(
+              platform.notifications.showKangenNotification(
+                senderName: _partnerUser?.displayName ?? 'Pasanganmu',
+                message: nudge.message,
+                isAppForeground: _appInForeground,
+              ),
+            );
+          }
           _emitToast(
             '${_partnerUser?.displayName ?? "Pasanganmu"}: ${nudge.message}',
           );
@@ -1344,19 +1716,28 @@ class AppController extends ChangeNotifier {
       case WsEventTypes.callIncoming:
         final ring = CallIncomingPayload.fromJson(env.payload);
         incomingCall.value = ring;
-        if (!previewMode) unawaited(platform.soundFx.startRingIncoming());
-        unawaited(
-          platform.callBridge.showIncomingCallNotification(
-            callId: ring.callId,
-            partnerName: ring.callerName,
-            mode: ring.callMode,
-          ),
-        );
+        if (!previewMode) {
+          unawaited(platform.soundFx.startRingIncoming());
+          unawaited(
+            platform.notifications.showIncomingCallNotification(
+              callId: ring.callId,
+              partnerName: ring.callerName,
+              mode: ring.callMode,
+            ),
+          );
+        }
       case WsEventTypes.callEnded:
         incomingCall.value = null;
         unawaited(platform.soundFx.stopRinging());
-        unawaited(platform.callBridge.dismissIncomingCallNotification());
+        unawaited(platform.notifications.dismissIncomingCallNotification());
     }
+  }
+
+  String _channelNameFor(String channelId) {
+    for (final ch in _channels) {
+      if (ch.id == channelId) return ch.name;
+    }
+    return channelId;
   }
 
   void _handleNativeCallEvent(NativeCallEvent event) {
@@ -1374,7 +1755,29 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void _applyWidgetSnapshot(WidgetSnapshotResponse snap) {
+  void _applyWidgetSnapshot(
+    WidgetSnapshotResponse snap, {
+    required bool notifyIfNewLocket,
+  }) {
+    final prevLocketId = _lastNotifiedLocketMediaId;
+    final nextLocket = snap.locketPhoto;
+    if (nextLocket != null) {
+      _lastNotifiedLocketMediaId = nextLocket.mediaId;
+      if (notifyIfNewLocket &&
+          !previewMode &&
+          prevLocketId != null &&
+          prevLocketId != nextLocket.mediaId &&
+          nextLocket.senderId != _selfUser?.id) {
+        unawaited(
+          platform.notifications.showLocketNotification(
+            senderName: _partnerUser?.displayName ?? 'Pasanganmu',
+            caption: nextLocket.caption,
+            isAppForeground: _appInForeground,
+          ),
+        );
+      }
+    }
+
     _widgetSnapshot = snap;
     _partnerUser = snap.partner;
     notifyListeners();
@@ -1462,6 +1865,7 @@ class AppController extends ChangeNotifier {
     _wsSub?.cancel();
     _nativeCallSub?.cancel();
     rtc.state.removeListener(_rtcStateSubListener);
+    appearance.dispose();
     callDurationSeconds.dispose();
     techInspectorUnlocked.dispose();
     techInspectorOpen.dispose();
