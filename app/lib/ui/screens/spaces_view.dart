@@ -12,6 +12,7 @@ import '../mascots/mascot_widgets.dart';
 import '../widgets/bereal_photo_card.dart';
 import '../widgets/bereal_preview_screen.dart';
 import '../widgets/ldr_delights_widgets.dart';
+import '../widgets/locket_streak_card.dart';
 import '../widgets/photo_editor_screen.dart';
 import '../widgets/photo_lightbox.dart';
 
@@ -331,6 +332,9 @@ class MemoriesView extends StatelessWidget {
     required this.onMoveToAlbum,
     required this.onAddMoment,
     required this.onOpenLocket,
+    this.selfUserId = 1,
+    this.partnerName = 'Pasanganmu',
+    this.onStreakNudge,
     this.beRealCamera,
     this.onSendBeRealPrompt,
   });
@@ -355,6 +359,9 @@ class MemoriesView extends StatelessWidget {
     int? albumId,
   }) onAddMoment;
   final VoidCallback onOpenLocket;
+  final int selfUserId;
+  final String partnerName;
+  final Future<void> Function()? onStreakNudge;
   final BeRealCameraBridge? beRealCamera;
   final Future<void> Function()? onSendBeRealPrompt;
 
@@ -364,10 +371,21 @@ class MemoriesView extends StatelessWidget {
     final s = context.space;
     final t = context.text;
     final locket = widgetSnapshot?.locketPhoto;
+    final streak = widgetSnapshot?.locketStreak ?? LocketStreak.empty;
 
     return ListView(
       padding: EdgeInsets.all(s.md),
       children: [
+        // 0. Interactive Locket Streak ("Api Hangat Kopi & Mochi")
+        LocketStreakCard(
+          streak: streak,
+          selfUserId: selfUserId,
+          partnerName: partnerName,
+          onSnapLocket: onOpenLocket,
+          onNudgePartner: onStreakNudge ?? () async {},
+        ),
+        SizedBox(height: s.md),
+
         // 1. Locket Hub (Polaroid Header + 1-tap "Jepret Locket")
         Container(
           padding: EdgeInsets.all(s.md),

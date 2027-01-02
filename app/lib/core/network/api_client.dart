@@ -684,6 +684,15 @@ class ApiClient {
     return BeRealPromptPayload.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Sends a gentle Locket Streak nudge ("Colek buat Locket!") via `POST /api/ldr/streak-nudge`.
+  Future<void> sendStreakNudge({String message = ''}) async {
+    await _requestJson(
+      'POST',
+      '/api/ldr/streak-nudge',
+      body: {'message': message},
+    );
+  }
+
   Future<List<LocketHistoryItem>> listLocketHistory({
     int limit = 50,
     int? beforeId,

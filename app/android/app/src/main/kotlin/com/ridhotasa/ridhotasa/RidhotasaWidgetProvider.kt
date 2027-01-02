@@ -133,6 +133,8 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                 val secondaryPhotoPath = safeString(all, "locket_secondary_photo_path", "")
                 val moodEmoji = safeString(all, "partner_mood_emoji", "")
                 val moodLabel = safeString(all, "partner_mood_label", "")
+                val streakCurrent = safeInt(all, "streak_current", 0)
+                val streakBothToday = safeBool(all, "streak_both_today", false)
 
                 val layoutId = when (style) {
                     "cozy_split" -> R.layout.ridhotasa_widget_layout
@@ -141,7 +143,13 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                 }
 
                 val views = RemoteViews(context.packageName, layoutId)
-                val dayBadge = if (dayCount > 0) "Hari ke-$dayCount" else "ridhotasa"
+                val hourNow = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                val dayBadge = when {
+                    streakCurrent > 0 && !streakBothToday && hourNow >= 20 -> "⏳ 🔥 $streakCurrent"
+                    streakCurrent > 0 -> "🔥 $streakCurrent"
+                    dayCount > 0 -> "Hari ke-$dayCount"
+                    else -> "ridhotasa"
+                }
                 val liveStatus = when {
                     inVoiceRoom -> "🎙️ Di Ruang Berdua · Ketuk gabung"
                     moodEmoji.isNotBlank() && moodLabel.isNotBlank() -> "$moodEmoji $moodLabel"
@@ -233,11 +241,11 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                     }
                 }
 
-                // Card tap opens Ruang Berdua directly if partner is inside, else Chat.
+                // Card tap opens Ruang Berdua directly if partner is inside, else Memori & Locket (v1.4.0).
                 val targetUri = if (inVoiceRoom) {
                     Uri.parse("ridhotasa://open/room")
                 } else {
-                    Uri.parse("ridhotasa://open/chat")
+                    Uri.parse("ridhotasa://open/memories")
                 }
                 val openIntent = Intent(context, MainActivity::class.java).apply {
                     action = Intent.ACTION_VIEW
@@ -245,7 +253,7 @@ class RidhotasaWidgetProvider : AppWidgetProvider() {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra("action", if (inVoiceRoom) "open_room" else "open_chat")
+                    putExtra("action", if (inVoiceRoom) "open_room" else "open_memories")
                 }
                 val openPi = PendingIntent.getActivity(
                     context,

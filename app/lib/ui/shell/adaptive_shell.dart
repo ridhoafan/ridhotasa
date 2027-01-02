@@ -18,6 +18,7 @@ import '../screens/spaces_view.dart';
 import '../state/app_controller.dart';
 import '../widgets/bereal_preview_screen.dart';
 import '../widgets/create_channel_dialog.dart';
+import '../widgets/in_app_call_miniplayer.dart';
 import '../widgets/ldr_delights_widgets.dart';
 import '../widgets/locket_send_sheet.dart';
 import '../widgets/partner_presence_card.dart';
@@ -45,6 +46,7 @@ class AdaptiveShell extends StatefulWidget {
 class _AdaptiveShellState extends State<AdaptiveShell> {
   StreamSubscription<String>? _toastSub;
   StreamSubscription<String>? _openChatSub;
+  StreamSubscription<void>? _openMemoriesSub;
   StreamSubscription<void>? _openLocketSub;
   StreamSubscription<void>? _openBeRealSub;
   StreamSubscription<Uri?>? _widgetClickSub;
@@ -59,7 +61,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
 
   // Mobile navigation state (0 = Obrolan, 1 = Ruang, 2 = Kita)
   int _mobileTabIndex = 0;
-  int _kitaSegment = 0; // 0 = Watchlist, 1 = Memori, 2 = Checklist, 3 = Momen
+  int _kitaSegment = 0; // 0 = Memori & Locket (default!), 1 = Watchlist, 2 = Checklist, 3 = Momen
 
   @override
   void initState() {
@@ -83,14 +85,21 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         });
         unawaited(ctrl.selectChannel(channelId));
       });
+      _openMemoriesSub =
+          ctrl.platform.notifications.onOpenMemoriesRequested.listen((_) {
+        if (!mounted || !ctrl.isAuthenticated) return;
+        _navigateToMemories();
+      });
       _openLocketSub =
           ctrl.platform.notifications.onOpenLocketRequested.listen((_) {
         if (!mounted || !ctrl.isAuthenticated) return;
+        _navigateToMemories();
         unawaited(_openLocketSheet(context));
       });
       _openBeRealSub =
           ctrl.platform.notifications.onOpenBeRealRequested.listen((_) {
         if (!mounted || !ctrl.isAuthenticated) return;
+        _navigateToMemories();
         unawaited(_launchDirectBeRealLocket(context));
       });
       _widgetClickSub = ctrl.platform.homeWidget.widgetClicks.listen((uri) {
@@ -104,18 +113,37 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     }
   }
 
+  void _navigateToMemories() {
+    final ctrl = widget.controller;
+    setState(() {
+      _mobileTabIndex = 2;
+      _kitaSegment = 0;
+      _desktopSection = _DesktopSection.channel;
+    });
+    for (final ch in ctrl.channels) {
+      if (ch.kind == 'memories' || ch.id == 'memori') {
+        unawaited(ctrl.selectChannel(ch.id));
+        break;
+      }
+    }
+  }
+
   void _handleWidgetDeepLink(Uri? uri) {
     if (uri == null || !widget.controller.isAuthenticated) return;
     final raw = uri.toString().toLowerCase();
     if (raw.contains('bereal')) {
+      _navigateToMemories();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_launchDirectBeRealLocket(context));
       });
     } else if (raw.contains('locket')) {
+      _navigateToMemories();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_openLocketSheet(context));
       });
-    } else if (raw.contains('ruang')) {
+    } else if (raw.contains('memories') || raw.contains('memori')) {
+      _navigateToMemories();
+    } else if (raw.contains('ruang') || raw.contains('room')) {
       setState(() {
         _desktopSection = _DesktopSection.ruang;
         _mobileTabIndex = 1;
@@ -145,6 +173,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   void dispose() {
     _toastSub?.cancel();
     _openChatSub?.cancel();
+    _openMemoriesSub?.cancel();
     _openLocketSub?.cancel();
     _openBeRealSub?.cancel();
     _widgetClickSub?.cancel();
@@ -333,21 +362,34 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                         onOpenSheet: () => _openUpdateSheet(context),
                       ),
                     Expanded(
-                      child: Row(
+                      child: Stack(
+                        fit: StackFit.expand,
                         children: [
-                          Expanded(child: _buildDesktopMainStage(context)),
-                          if (_desktopSection == _DesktopSection.ruang &&
-                              _desktopChatDrawerOpen &&
-                              !isCinema)
-                            Container(
-                              width: s.desktopChatDrawerWidth,
-                              decoration: BoxDecoration(
-                                color: c.bgCanvas,
-                                border: Border(
-                                  left: BorderSide(color: c.borderHairline),
+                          Row(
+                            children: [
+                              Expanded(child: _buildDesktopMainStage(context)),
+                              if (_desktopSection == _DesktopSection.ruang &&
+                                  _desktopChatDrawerOpen &&
+                                  !isCinema)
+                                Container(
+                                  width: s.desktopChatDrawerWidth,
+                                  decoration: BoxDecoration(
+                                    color: c.bgCanvas,
+                                    border: Border(
+                                      left: BorderSide(color: c.borderHairline),
+                                    ),
+                                  ),
+                                  child:
+                                      _buildActiveChat(context, compact: true),
                                 ),
+                            ],
+                          ),
+                          if (_desktopSection != _DesktopSection.ruang)
+                            InAppCallMiniplayer(
+                              controller: ctrl,
+                              onReturnToRoom: () => setState(
+                                () => _desktopSection = _DesktopSection.ruang,
                               ),
-                              child: _buildActiveChat(context, compact: true),
                             ),
                         ],
                       ),
@@ -933,15 +975,15 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               ),
             ),
 
-            // Persistent Slim Voice Room Floating Dock (active call OR partner waiting inside)
+            // Persistent Slim Voice Room Floating Dock (shown when partner is waiting inside;
+            // active calls show the draggable InAppCallMiniplayer overlay instead!)
             ValueListenableBuilder<RtcCallState>(
               valueListenable: ctrl.rtc.state,
               builder: (context, call, _) {
                 final partnerWaiting = !call.inRoom &&
                     (call.partnerInRoom ||
                         (ctrl.widgetSnapshot?.inVoiceRoom ?? false));
-                if ((!call.inRoom && !partnerWaiting) ||
-                    _mobileTabIndex == 1) {
+                if (!partnerWaiting || _mobileTabIndex == 1) {
                   return const SizedBox.shrink();
                 }
                 return Padding(
@@ -1093,6 +1135,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       fit: StackFit.expand,
       children: [
         mobileBody,
+        if (!isLandscape && _mobileTabIndex != 1)
+          InAppCallMiniplayer(
+            controller: ctrl,
+            onReturnToRoom: () => setState(() => _mobileTabIndex = 1),
+          ),
         ValueListenableBuilder<bool>(
           valueListenable: ctrl.techInspectorOpen,
           builder: (context, open, _) {
@@ -1229,11 +1276,41 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                AppCopy.appName,
-                                style: t.titleSm.copyWith(
-                                  color: c.accentPrimary,
-                                ),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      AppCopy.appName,
+                                      style: t.titleSm.copyWith(
+                                        color: c.accentPrimary,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if ((ctrl.widgetSnapshot?.locketStreak
+                                              ?.currentDays ??
+                                          0) >
+                                      0) ...[
+                                    SizedBox(width: s.xs),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.accentSoft,
+                                        borderRadius: s.radiusPill,
+                                      ),
+                                      child: Text(
+                                        '🔥 ${ctrl.widgetSnapshot!.locketStreak!.currentDays}',
+                                        style: t.overline.copyWith(
+                                          color: c.accentPrimary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               Text(
                                 dayCount > 0
@@ -1349,14 +1426,14 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
 
                   SizedBox(height: s.sm),
 
-                  // Ruang Bareng Shortcuts
+                  // Ruang Bareng Shortcuts (Memori & Locket first!)
                   Padding(
                     padding: EdgeInsets.fromLTRB(s.xs, s.xs, s.xs, s.xxs),
                     child: Text('RUANG BARENG', style: t.overline),
                   ),
                   _RailTile(
-                    icon: Icons.movie_outlined,
-                    label: 'Watchlist Nobar',
+                    icon: Icons.photo_library_outlined,
+                    label: 'Album Memori & Locket',
                     collapsed: false,
                     selected: _mobileTabIndex == 2 && _kitaSegment == 0,
                     onTap: () {
@@ -1368,8 +1445,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     },
                   ),
                   _RailTile(
-                    icon: Icons.photo_library_outlined,
-                    label: 'Album Memori & Locket',
+                    icon: Icons.movie_outlined,
+                    label: 'Watchlist Nobar',
                     collapsed: false,
                     selected: _mobileTabIndex == 2 && _kitaSegment == 1,
                     onTap: () {
@@ -1557,8 +1634,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             child: SegmentedButton<int>(
               showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: 0, label: Text('Watchlist')),
-                ButtonSegment(value: 1, label: Text('Memori')),
+                ButtonSegment(value: 0, label: Text('Memori')),
+                ButtonSegment(value: 1, label: Text('Watchlist')),
                 ButtonSegment(value: 2, label: Text('Checklist')),
                 ButtonSegment(value: 3, label: Text('Momen')),
               ],
@@ -1570,8 +1647,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         ),
         Expanded(
           child: switch (_kitaSegment) {
-            0 => _buildWatchlist(context),
-            1 => _buildMemories(context),
+            0 => _buildMemories(context),
+            1 => _buildWatchlist(context),
             2 => ChecklistView(
                 items: ctrl.checklist,
                 watchlist: ctrl.watchlist,
@@ -1746,6 +1823,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         albumId: albumId,
       ),
       onOpenLocket: () => _openLocketSheet(context),
+      selfUserId: ctrl.selfUser?.id ?? 1,
+      partnerName: ctrl.partnerUser?.displayName ?? 'Pasanganmu',
+      onStreakNudge: ctrl.sendStreakNudge,
       beRealCamera: ctrl.platform.beRealCamera,
       onSendBeRealPrompt: ctrl.sendBeRealPrompt,
     );

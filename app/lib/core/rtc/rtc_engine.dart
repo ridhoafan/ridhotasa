@@ -37,6 +37,7 @@ class RtcCallState {
     this.muted = false,
     this.deafened = false,
     this.camOn = false,
+    this.isFrontCamera = true,
     this.screenOn = false,
     this.sleepMode = false,
     this.audioPreset = AudioPreset.normal,
@@ -59,6 +60,7 @@ class RtcCallState {
   final bool muted;
   final bool deafened;
   final bool camOn;
+  final bool isFrontCamera;
   final bool screenOn;
   final bool sleepMode;
   final AudioPreset audioPreset;
@@ -86,6 +88,7 @@ class RtcCallState {
     bool? muted,
     bool? deafened,
     bool? camOn,
+    bool? isFrontCamera,
     bool? screenOn,
     bool? sleepMode,
     AudioPreset? audioPreset,
@@ -108,6 +111,7 @@ class RtcCallState {
       muted: muted ?? this.muted,
       deafened: deafened ?? this.deafened,
       camOn: camOn ?? this.camOn,
+      isFrontCamera: isFrontCamera ?? this.isFrontCamera,
       screenOn: screenOn ?? this.screenOn,
       sleepMode: sleepMode ?? this.sleepMode,
       audioPreset: audioPreset ?? this.audioPreset,
@@ -449,6 +453,9 @@ class RtcEngine {
     if (tracks == null || tracks.isEmpty) return;
     try {
       await Helper.switchCamera(tracks.first);
+      state.value = state.value.copyWith(
+        isFrontCamera: !state.value.isFrontCamera,
+      );
     } catch (_) {}
   }
 
@@ -689,16 +696,44 @@ class RtcEngine {
   }
 
   void _handleRoomState(RoomStatePayload room) {
-    final partnerPresent =
-        room.participants.any((p) => p.userId != _selfUserId);
+    final partner =
+        room.participants.where((p) => p.userId != _selfUserId).firstOrNull;
+    final partnerPresent = partner != null;
     final selfPresent = room.participants.any((p) => p.userId == _selfUserId);
     final epochChanged =
         room.callEpoch.isNotEmpty && room.callEpoch != state.value.callEpoch;
+
+    var nextRemoteScreenActive = state.value.remoteScreenActive;
+    var nextRemoteScreenAudio = state.value.remoteScreenAudioActive;
+    var nextRemoteCameraActive = state.value.remoteCameraActive;
+
+    // P0 FIX (v1.4.0): WebRTC replaceTrack(null)/removeTrack often does not fire
+    // remote track.onEnded immediately. Authoritatively sync remote screen & cam
+    // flags from room.state so stopping Share Screen always returns to normal VC!
+    if (partner != null && !partner.screenOn &&
+        (nextRemoteScreenActive || _remoteScreenStream != null)) {
+      remoteScreenRenderer.srcObject = null;
+      _remoteScreenStream = null;
+      nextRemoteScreenActive = false;
+      nextRemoteScreenAudio = false;
+      _remoteTrackMeta.removeWhere((_, m) =>
+          m.purpose == 'screen_video' || m.purpose == 'screen_audio');
+    }
+    if (partner != null && !partner.camOn &&
+        (nextRemoteCameraActive || _remoteCameraStream != null)) {
+      remoteCameraRenderer.srcObject = null;
+      _remoteCameraStream = null;
+      nextRemoteCameraActive = false;
+      _remoteTrackMeta.removeWhere((_, m) => m.purpose == 'camera');
+    }
 
     state.value = state.value.copyWith(
       roomState: room,
       callEpoch: room.callEpoch.isNotEmpty ? room.callEpoch : state.value.callEpoch,
       partnerInRoom: partnerPresent,
+      remoteScreenActive: nextRemoteScreenActive,
+      remoteScreenAudioActive: nextRemoteScreenAudio,
+      remoteCameraActive: nextRemoteCameraActive,
     );
 
     if (state.value.inRoom && selfPresent && partnerPresent) {
@@ -711,6 +746,10 @@ class RtcEngine {
     } else if (state.value.inRoom && !partnerPresent) {
       // Never kick the remaining partner (sleep-call survival)!
       // Keep local voice room alive and wait for partner reconnect.
+      remoteCameraRenderer.srcObject = null;
+      remoteScreenRenderer.srcObject = null;
+      _remoteCameraStream = null;
+      _remoteScreenStream = null;
       state.value = state.value.copyWith(
         phase: RtcConnectionPhase.joining,
         remoteCameraActive: false,
@@ -1174,6 +1213,12 @@ class RtcEngine {
       audioMixer.attachRemoteScreenAudioTrack(track);
       state.value = state.value.copyWith(remoteScreenAudioActive: true);
     } else if (purpose == 'screen_video') {
+      final partner = state.value.roomState.participants
+          .where((p) => p.userId != _selfUserId)
+          .firstOrNull;
+      if (partner != null && !partner.screenOn && meta?.purpose != 'screen_video') {
+        return;
+      }
       _remoteScreenStream = streams.isNotEmpty
           ? streams.first
           : await createLocalMediaStream('remote_screen');
@@ -1184,6 +1229,7 @@ class RtcEngine {
       state.value = state.value.copyWith(remoteScreenActive: true);
       track.onEnded = () {
         remoteScreenRenderer.srcObject = null;
+        _remoteScreenStream = null;
         state.value = state.value.copyWith(remoteScreenActive: false);
       };
     } else {
@@ -1198,6 +1244,7 @@ class RtcEngine {
       state.value = state.value.copyWith(remoteCameraActive: true);
       track.onEnded = () {
         remoteCameraRenderer.srcObject = null;
+        _remoteCameraStream = null;
         state.value = state.value.copyWith(remoteCameraActive: false);
       };
     }
@@ -1207,7 +1254,16 @@ class RtcEngine {
     if (track.kind == 'audio') {
       return _remoteVoiceStream == null ? 'voice' : 'screen_audio';
     }
-    return _remoteCameraStream == null ? 'camera' : 'screen_video';
+    final partner = state.value.roomState.participants
+        .where((p) => p.userId != _selfUserId)
+        .firstOrNull;
+    // Never misroute a renegotiated camera track into remoteScreenRenderer
+    // unless partner explicitly has screenOn == true!
+    if (partner != null && partner.screenOn &&
+        (_remoteCameraStream != null || !partner.camOn)) {
+      return 'screen_video';
+    }
+    return 'camera';
   }
 
   // ---------------------------------------------------------------------------

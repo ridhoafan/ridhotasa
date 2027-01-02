@@ -109,6 +109,8 @@ class MainActivity : FlutterActivity() {
                 )
             } else if (action == "open_room" || uriString?.contains("open/room") == true) {
                 NativeEventDispatcher.emit(mapOf("event" to "call_action_open_room"))
+            } else if (action == "open_memories" || uriString?.contains("open/memories") == true) {
+                NativeEventDispatcher.emit(mapOf("event" to "widget_action_open_memories"))
             } else if (action == "open_locket" || uriString?.contains("open/locket") == true) {
                 NativeEventDispatcher.emit(mapOf("event" to "widget_action_open_locket"))
             } else if (action == "open_bereal" || uriString?.contains("open/bereal") == true) {

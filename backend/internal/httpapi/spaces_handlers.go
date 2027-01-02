@@ -459,6 +459,48 @@ func (s *Server) handleBeRealPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
+func (s *Server) handleStreakNudge(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFromCtx(r.Context())
+	if !s.nudgeLimiter.Allow(fmt.Sprintf("streak_%d", claims.UserID)) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Colekan Locket baru saja terkirim, tunggu sebentar ya")
+		return
+	}
+	var req struct {
+		Message string `json:"message"`
+	}
+	_ = decodeJSON(w, r, &req)
+
+	sender, _ := s.store.GetUserByID(r.Context(), claims.UserID)
+	senderName := sender.DisplayName
+	if senderName == "" {
+		senderName = "Pasanganmu"
+	}
+	msg := strings.TrimSpace(req.Message)
+	if msg == "" {
+		msg = fmt.Sprintf("%s udah kirim Locket hari ini, giliran kamu biar apinya nyala!", senderName)
+	}
+	nudge, err := s.store.CreateNudge(r.Context(), claims.UserID, "streak_locket", msg)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	partnerID := partnerIDOf(claims.UserID)
+	s.broadcastToUser(partnerID, "nudge.received", nudge)
+
+	go func() {
+		pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.push.SendNudge(pctx, partnerID, push.NudgePushPayload{
+			SenderName: senderName,
+			Kind:       "streak_locket",
+			Message:    msg,
+			SentAtMs:   nudge.CreatedAt,
+		})
+	}()
+
+	writeJSON(w, http.StatusOK, nudge)
+}
+
 func (s *Server) pushWidgetUpdate(ctx context.Context, targetUserID int64) {
 	otherID := partnerIDOf(targetUserID)
 	snap, err := s.store.GetWidgetSnapshot(ctx, targetUserID, s.isOnline(otherID), s.isInVoice(otherID))

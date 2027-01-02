@@ -16,6 +16,8 @@ class NotificationBridge {
       if (kind == 'notif_action_open_chat') {
         final channelId = event['channel_id'] as String? ?? 'obrolan';
         _openChatController.add(channelId);
+      } else if (kind == 'widget_action_open_memories') {
+        _openMemoriesController.add(null);
       } else if (kind == 'widget_action_open_locket') {
         _openLocketController.add(null);
       } else if (kind == 'notif_action_open_bereal') {
@@ -28,10 +30,12 @@ class NotificationBridge {
   final WindowsDesktopBridge _windowsDesktop;
   StreamSubscription<Map<String, dynamic>>? _eventSub;
   final StreamController<String> _openChatController = StreamController<String>.broadcast();
+  final StreamController<void> _openMemoriesController = StreamController<void>.broadcast();
   final StreamController<void> _openLocketController = StreamController<void>.broadcast();
   final StreamController<void> _openBeRealController = StreamController<void>.broadcast();
 
   Stream<String> get onOpenChatRequested => _openChatController.stream;
+  Stream<void> get onOpenMemoriesRequested => _openMemoriesController.stream;
   Stream<void> get onOpenLocketRequested => _openLocketController.stream;
   Stream<void> get onOpenBeRealRequested => _openBeRealController.stream;
 
@@ -257,6 +261,7 @@ class NotificationBridge {
   void dispose() {
     _eventSub?.cancel();
     _openChatController.close();
+    _openMemoriesController.close();
     _openLocketController.close();
     _openBeRealController.close();
   }

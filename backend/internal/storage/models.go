@@ -278,18 +278,32 @@ type LocketPhoto struct {
 	SentAt            int64   `json:"sent_at"`
 }
 
+// LocketStreak represents the interactive daily dual-sender Locket streak (v1.4.0).
+type LocketStreak struct {
+	CurrentDays     int    `json:"current_days"`
+	BestDays        int    `json:"best_days"`
+	User1SentToday  bool   `json:"user1_sent_today"`
+	User2SentToday  bool   `json:"user2_sent_today"`
+	Last7Days       []bool `json:"last_7_days"`
+	Tier            string `json:"tier"`
+	FreezeLeft      int    `json:"freeze_left"`
+	TotalPhotos     int    `json:"total_photos"`
+	UsedFreezeToday bool   `json:"used_freeze_today,omitempty"`
+}
+
 // WidgetSnapshotResponse matches contracts/examples/rest_widget_snapshot_response.json.
 type WidgetSnapshotResponse struct {
-	Partner         UserProfile  `json:"partner"`
-	InVoiceRoom     bool         `json:"in_voice_room"`
-	PinnedNote      string       `json:"pinned_note"`
-	PinnedNoteBy    *int64       `json:"pinned_note_by"`
-	AnniversaryDate *string      `json:"anniversary_date"`
-	DayCount        int          `json:"day_count"`
-	NextMeetupAt    *int64       `json:"next_meetup_at"`
-	NextMeetupLabel string       `json:"next_meetup_label"`
-	LocketPhoto     *LocketPhoto `json:"locket_photo"`
-	UpdatedAt       int64        `json:"updated_at"`
+	Partner         UserProfile   `json:"partner"`
+	InVoiceRoom     bool          `json:"in_voice_room"`
+	PinnedNote      string        `json:"pinned_note"`
+	PinnedNoteBy    *int64        `json:"pinned_note_by"`
+	AnniversaryDate *string       `json:"anniversary_date"`
+	DayCount        int           `json:"day_count"`
+	NextMeetupAt    *int64        `json:"next_meetup_at"`
+	NextMeetupLabel string        `json:"next_meetup_label"`
+	LocketPhoto     *LocketPhoto  `json:"locket_photo"`
+	LocketStreak    *LocketStreak `json:"locket_streak,omitempty"`
+	UpdatedAt       int64         `json:"updated_at"`
 }
 
 // Nudge represents a persisted gentle "Kangen" nudge event.

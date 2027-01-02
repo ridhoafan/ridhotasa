@@ -93,6 +93,80 @@ class LocketPhoto {
       );
 }
 
+class LocketStreak {
+  const LocketStreak({
+    required this.currentDays,
+    required this.bestDays,
+    required this.user1SentToday,
+    required this.user2SentToday,
+    required this.last7Days,
+    required this.tier,
+    required this.freezeLeft,
+    this.totalPhotos = 0,
+    this.usedFreezeToday = false,
+  });
+
+  static const LocketStreak empty = LocketStreak(
+    currentDays: 0,
+    bestDays: 0,
+    user1SentToday: false,
+    user2SentToday: false,
+    last7Days: <bool>[false, false, false, false, false, false, false],
+    tier: 'spark',
+    freezeLeft: 2,
+    totalPhotos: 0,
+  );
+
+  final int currentDays;
+  final int bestDays;
+  final bool user1SentToday;
+  final bool user2SentToday;
+  final List<bool> last7Days;
+  final String tier; // spark | warm | gold | sakura | aurora
+  final int freezeLeft;
+  final int totalPhotos;
+  final bool usedFreezeToday;
+
+  bool get bothSentToday => user1SentToday && user2SentToday;
+  int get sentTodayCount => (user1SentToday ? 1 : 0) + (user2SentToday ? 1 : 0);
+
+  bool didUserSendToday(int userId) =>
+      userId == 1 ? user1SentToday : user2SentToday;
+
+  factory LocketStreak.fromJson(Map<String, dynamic> json) {
+    final raw7 = (json['last_7_days'] as List<dynamic>?)
+            ?.map((e) => e == true)
+            .toList() ??
+        List<bool>.filled(7, false);
+    while (raw7.length < 7) {
+      raw7.insert(0, false);
+    }
+    return LocketStreak(
+      currentDays: (json['current_days'] as num?)?.toInt() ?? 0,
+      bestDays: (json['best_days'] as num?)?.toInt() ?? 0,
+      user1SentToday: (json['user1_sent_today'] as bool?) ?? false,
+      user2SentToday: (json['user2_sent_today'] as bool?) ?? false,
+      last7Days: raw7.length > 7 ? raw7.sublist(raw7.length - 7) : raw7,
+      tier: (json['tier'] as String?) ?? 'spark',
+      freezeLeft: (json['freeze_left'] as num?)?.toInt() ?? 2,
+      totalPhotos: (json['total_photos'] as num?)?.toInt() ?? 0,
+      usedFreezeToday: (json['used_freeze_today'] as bool?) ?? false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'current_days': currentDays,
+        'best_days': bestDays,
+        'user1_sent_today': user1SentToday,
+        'user2_sent_today': user2SentToday,
+        'last_7_days': last7Days,
+        'tier': tier,
+        'freeze_left': freezeLeft,
+        'total_photos': totalPhotos,
+        if (usedFreezeToday) 'used_freeze_today': usedFreezeToday,
+      };
+}
+
 class WidgetSnapshotResponse {
   const WidgetSnapshotResponse({
     required this.partner,
@@ -104,6 +178,7 @@ class WidgetSnapshotResponse {
     this.nextMeetupAt,
     this.nextMeetupLabel = '',
     this.locketPhoto,
+    this.locketStreak,
     required this.updatedAt,
   });
 
@@ -116,10 +191,12 @@ class WidgetSnapshotResponse {
   final int? nextMeetupAt;
   final String nextMeetupLabel;
   final LocketPhoto? locketPhoto;
+  final LocketStreak? locketStreak;
   final int updatedAt;
 
   factory WidgetSnapshotResponse.fromJson(Map<String, dynamic> json) {
     final locketJson = json['locket_photo'];
+    final streakJson = json['locket_streak'];
     return WidgetSnapshotResponse(
       partner: UserProfile.fromJson(json['partner'] as Map<String, dynamic>),
       inVoiceRoom: (json['in_voice_room'] as bool?) ?? false,
@@ -131,6 +208,9 @@ class WidgetSnapshotResponse {
       nextMeetupLabel: (json['next_meetup_label'] as String?) ?? '',
       locketPhoto: locketJson is Map<String, dynamic>
           ? LocketPhoto.fromJson(locketJson)
+          : null,
+      locketStreak: streakJson is Map<String, dynamic>
+          ? LocketStreak.fromJson(streakJson)
           : null,
       updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
     );
@@ -146,6 +226,7 @@ class WidgetSnapshotResponse {
         'next_meetup_at': nextMeetupAt,
         'next_meetup_label': nextMeetupLabel,
         'locket_photo': locketPhoto?.toJson(),
+        if (locketStreak != null) 'locket_streak': locketStreak!.toJson(),
         'updated_at': updatedAt,
       };
 }

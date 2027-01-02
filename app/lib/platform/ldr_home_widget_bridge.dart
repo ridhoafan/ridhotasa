@@ -25,11 +25,16 @@ class LdrWidgetSnapshotData {
     this.secondaryLocketPhotoUrl,
     this.partnerMoodEmoji = '',
     this.partnerMoodLabel = '',
+    this.streakCurrent = 0,
+    this.streakBothToday = false,
   });
 
   factory LdrWidgetSnapshotData.fromContractJson(Map<String, dynamic> json) {
     final partner = json['partner'] as Map<String, dynamic>? ?? const <String, dynamic>{};
     final locket = json['locket_photo'] as Map<String, dynamic>?;
+    final streak = json['locket_streak'] as Map<String, dynamic>?;
+    final u1 = streak?['user1_sent_today'] == true;
+    final u2 = streak?['user2_sent_today'] == true;
     return LdrWidgetSnapshotData(
       partnerName: partner['display_name'] as String? ?? 'Pasanganmu',
       statusPreset: partner['status_preset'] as String? ?? 'offline',
@@ -45,6 +50,8 @@ class LdrWidgetSnapshotData {
           locket?['secondary_thumb_url'] as String? ?? locket?['secondary_url'] as String?,
       partnerMoodEmoji: partner['mood_emoji'] as String? ?? '',
       partnerMoodLabel: partner['mood_label'] as String? ?? '',
+      streakCurrent: (streak?['current_days'] as num?)?.toInt() ?? 0,
+      streakBothToday: u1 && u2,
       updatedAtMs: (json['updated_at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
     );
   }
@@ -62,6 +69,8 @@ class LdrWidgetSnapshotData {
   final String? secondaryLocketPhotoUrl;
   final String partnerMoodEmoji;
   final String partnerMoodLabel;
+  final int streakCurrent;
+  final bool streakBothToday;
   final int updatedAtMs;
 }
 
@@ -195,6 +204,8 @@ class LdrHomeWidgetBridge {
         ),
         HomeWidget.saveWidgetData<String>('partner_mood_emoji', snapshot.partnerMoodEmoji),
         HomeWidget.saveWidgetData<String>('partner_mood_label', snapshot.partnerMoodLabel),
+        HomeWidget.saveWidgetData<int>('streak_current', snapshot.streakCurrent),
+        HomeWidget.saveWidgetData<bool>('streak_both_today', snapshot.streakBothToday),
         HomeWidget.saveWidgetData<int>('updated_at', snapshot.updatedAtMs),
       ]);
       await HomeWidget.updateWidget(androidName: androidWidgetProviderName);

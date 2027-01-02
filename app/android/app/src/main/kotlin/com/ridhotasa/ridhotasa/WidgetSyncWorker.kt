@@ -53,6 +53,11 @@ class WidgetSyncWorker(
             val json = JSONObject(body)
             val partner = json.optJSONObject("partner")
             val locket = json.optJSONObject("locket_photo")
+            val streak = json.optJSONObject("locket_streak")
+            val streakCurrent = streak?.optInt("current_days", 0) ?: 0
+            val streakBothToday =
+                (streak?.optBoolean("user1_sent_today", false) == true) &&
+                    (streak?.optBoolean("user2_sent_today", false) == true)
 
             var localPhotoPath = ""
             var localSecondaryPath = ""
@@ -91,6 +96,8 @@ class WidgetSyncWorker(
                     putString("locket_photo_path", localPhotoPath)
                 }
                 putString("locket_secondary_photo_path", localSecondaryPath)
+                putInt("streak_current", streakCurrent)
+                putBoolean("streak_both_today", streakBothToday)
                 apply()
             }
 

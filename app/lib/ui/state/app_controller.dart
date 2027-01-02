@@ -208,6 +208,16 @@ class AppController extends ChangeNotifier {
       pinnedNoteBy: 2,
       dayCount: 412,
       nextMeetupLabel: 'Ketemu di Jogja',
+      locketStreak: const LocketStreak(
+        currentDays: 7,
+        bestDays: 14,
+        user1SentToday: true,
+        user2SentToday: false,
+        freezeLeft: 2,
+        tier: 'gold',
+        last7Days: <bool>[true, true, true, true, true, true, false],
+        totalPhotos: 24,
+      ),
       updatedAt: 1735280000000,
     );
     ctrl.techInspectorUnlocked.value = techInspectorUnlocked;
@@ -297,7 +307,7 @@ class AppController extends ChangeNotifier {
   bool _authSubmitting = false;
   String? _authError;
   String _serverUrl = kDefaultServerUrl;
-  String _appVersionLabel = '1.2.0+3';
+  String _appVersionLabel = '1.4.0+7';
   String? _deviceId;
 
   UserProfile? _selfUser;
@@ -1316,6 +1326,43 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       _emitToast('Gagal mengirim ajakan BeReal. Coba lagi sebentar ya.');
     }
+  }
+
+  Future<void> sendStreakNudge({String? message}) async {
+    final partnerName = _partnerUser?.displayName ?? 'pasanganmu';
+    _spawnReaction('🔥');
+    if (!previewMode) {
+      unawaited(platform.soundFx.playKangen());
+    }
+    if (previewMode) {
+      _emitToast('Colekan streak terkirim ke $partnerName!');
+      return;
+    }
+    try {
+      await api.sendStreakNudge(
+        message: message ?? 'Jangan lupa kirim Locket hari ini biar api kita tetap nyala!',
+      );
+      _emitToast('Colekan streak terkirim ke $partnerName!');
+    } on ApiError catch (e) {
+      if (e.statusCode == 429) {
+        _emitToast('Sabar sebentar ya, colekan streak barusan baru terkirim.');
+      } else {
+        _emitToast(e.message);
+      }
+    } catch (_) {
+      _emitToast('Belum bisa kirim colekan streak. Coba sebentar lagi ya.');
+    }
+  }
+
+  Future<void> switchCamera() async {
+    HapticFeedback.lightImpact();
+    if (previewMode) {
+      rtc.state.value = rtc.state.value.copyWith(
+        isFrontCamera: !rtc.state.value.isFrontCamera,
+      );
+      return;
+    }
+    await rtc.switchCamera();
   }
 
   Future<void> sendKangen(String message) async {

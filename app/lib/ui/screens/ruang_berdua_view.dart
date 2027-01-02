@@ -211,7 +211,7 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
         child: RepaintBoundary(
           child: RTCVideoView(
             ctrl.rtc.localCameraRenderer,
-            mirror: true,
+            mirror: call.isFrontCamera,
             objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
           ),
         ),
@@ -452,7 +452,7 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
                               label: selfName,
                               isPartner: false,
                               hasVideo: call.camOn,
-                              mirror: true,
+                              mirror: call.isFrontCamera,
                               renderer: ctrl.rtc.localCameraRenderer,
                               userId: ctrl.selfUser?.id ?? 1,
                               audioLevelListenable: _MappedLevelListenable(
@@ -764,6 +764,18 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
                 ctrl.rtc.toggleCamera();
               },
             ),
+            if (call.camOn) ...[
+              SizedBox(width: s.xs),
+              _CallControlBtn(
+                icon: Icons.cameraswitch_rounded,
+                tooltip: call.isFrontCamera
+                    ? 'Pindah ke kamera belakang'
+                    : 'Pindah ke kamera depan',
+                active: !call.isFrontCamera,
+                activeColor: c.accentPartner,
+                onTap: ctrl.switchCamera,
+              ),
+            ],
             SizedBox(width: s.xs),
             _CallControlBtn(
               icon: Icons.live_tv_rounded,
@@ -977,7 +989,7 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
               child: RepaintBoundary(
                 child: RTCVideoView(
                   ctrl.rtc.localCameraRenderer,
-                  mirror: true,
+                  mirror: call.isFrontCamera,
                   objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                 ),
               ),
@@ -1009,7 +1021,7 @@ class _RuangBerduaViewState extends State<RuangBerduaView> {
                         child: RepaintBoundary(
                           child: RTCVideoView(
                             ctrl.rtc.localCameraRenderer,
-                            mirror: true,
+                            mirror: call.isFrontCamera,
                             objectFit: RTCVideoViewObjectFit
                                 .RTCVideoViewObjectFitCover,
                           ),
@@ -1769,7 +1781,7 @@ class _SleepModeViewState extends State<_SleepModeView> {
                     call.remoteCameraActive
                         ? ctrl.rtc.remoteCameraRenderer
                         : ctrl.rtc.localCameraRenderer,
-                    mirror: !call.remoteCameraActive,
+                    mirror: !call.remoteCameraActive && call.isFrontCamera,
                     objectFit:
                         RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                   ),
@@ -1838,6 +1850,17 @@ class _SleepModeViewState extends State<_SleepModeView> {
                                   call.camOn ? 'Kamera Nyala' : 'Kamera',
                                 ),
                               ),
+                              if (call.camOn)
+                                OutlinedButton.icon(
+                                  onPressed: ctrl.switchCamera,
+                                  icon: const Icon(
+                                    Icons.cameraswitch_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    call.isFrontCamera ? 'Belakang' : 'Depan',
+                                  ),
+                                ),
                               OutlinedButton.icon(
                                 onPressed: () => ctrl.toggleSleepMode(false),
                                 icon: const Icon(

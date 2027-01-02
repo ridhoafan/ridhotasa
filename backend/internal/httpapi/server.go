@@ -177,6 +177,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ldr/locket", s.requireAuth(s.handleSendLocket))
 	mux.HandleFunc("GET /api/ldr/locket/history", s.requireAuth(s.handleListLocketHistory))
 	mux.HandleFunc("POST /api/ldr/nudge", s.requireAuth(s.handleSendNudge))
+	mux.HandleFunc("POST /api/ldr/streak-nudge", s.requireAuth(s.handleStreakNudge))
 	mux.HandleFunc("POST /api/ldr/bereal-prompt", s.requireAuth(s.handleBeRealPrompt))
 	mux.HandleFunc("GET /api/ldr/checklist", s.requireAuth(s.handleListChecklist))
 	mux.HandleFunc("POST /api/ldr/checklist", s.requireAuth(s.handleCreateChecklist))

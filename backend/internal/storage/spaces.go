@@ -508,6 +508,8 @@ func (s *Store) GetWidgetSnapshot(ctx context.Context, viewerUserID int64, partn
 		updatedAt = nowMs()
 	}
 
+	streak, _ := s.ComputeLocketStreak(ctx)
+
 	return WidgetSnapshotResponse{
 		Partner:         partnerRec.ToProfile(partnerOnline),
 		InVoiceRoom:     partnerInVoice,
@@ -518,6 +520,7 @@ func (s *Store) GetWidgetSnapshot(ctx context.Context, viewerUserID int64, partn
 		NextMeetupAt:    meta.NextMeetupAt,
 		NextMeetupLabel: meta.NextMeetupLabel,
 		LocketPhoto:     locket,
+		LocketStreak:    streak,
 		UpdatedAt:       updatedAt,
 	}, nil
 }
